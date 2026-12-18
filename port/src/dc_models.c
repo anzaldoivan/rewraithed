@@ -394,6 +394,12 @@ static void dc_double_sided_faces(Model *model, const char *name)
     long n;
     long i;
 
+#ifdef __linux__
+    if (model->numFaces <= 0)
+    {
+        return;
+    }
+#endif
     twoSided = (unsigned char *)calloc(model->numFaces, 1);
 
     if (twoSided == NULL)

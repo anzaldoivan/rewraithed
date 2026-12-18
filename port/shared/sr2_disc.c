@@ -4,7 +4,11 @@
  * there (ISO 9660, 2048-byte sectors; read in place, nothing is unpacked).
  */
 #define WIN32_LEAN_AND_MEAN
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include "content_linux.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -81,7 +85,11 @@ static int find_entry(FILE *f, unsigned long lba, unsigned long size, const char
             const char *entry = (const char *)&dir[pos + 33];
 
             /* "NAME;1" or a folder's "NAME" */
+#ifdef _WIN32
             if ((nameLength >= want) && (_strnicmp(entry, name, want) == 0) &&
+#else
+            if ((nameLength <= n - 33) && (nameLength >= want) && (_strnicmp(entry, name, want) == 0) &&
+#endif
                 ((nameLength == want) || (entry[want] == ';')))
             {
                 *outLba = le32(&dir[pos + 2]);

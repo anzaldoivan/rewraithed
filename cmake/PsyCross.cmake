@@ -3,7 +3,7 @@
 # here. Files patched through psycross_fixup (port/fixups.cmake) are compiled
 # from build/fixed-psycross instead; must be included after Game.cmake.
 
-file(GLOB_RECURSE PSYCROSS_SRCS_C   CONFIGURE_DEPENDS "${PSYCROSS_DIR}/src/*.c")
+file(GLOB_RECURSE PSYCROSS_SRCS_C   CONFIGURE_DEPENDS "${PSYCROSS_DIR}/src/*.[cC]")
 file(GLOB_RECURSE PSYCROSS_SRCS_CPP CONFIGURE_DEPENDS "${PSYCROSS_DIR}/src/*.cpp")
 
 foreach(_file IN LISTS _psycross_patched)

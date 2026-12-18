@@ -1,0 +1,87 @@
+name: Build
+
+on:
+  push:
+    branches: [main, build/linux]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows / ${{ matrix.config }}
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [Debug, Release]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Configure Win32
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A Win32
+      - name: Build
+        run: cmake --build build --config ${{ matrix.config }} --parallel 4
+      - name: Verify executables
+        run: |
+          foreach ($exe in 'rewraithed.exe', 'rewraithed-jly14.exe', 'rewraithed-launcher.exe') {
+            $output = Get-Item -LiteralPath "build/${{ matrix.config }}/$exe"
+            if ($output -isnot [System.IO.FileInfo] -or $output.Length -le 0) {
+              throw "Expected a nonempty executable: $($output.FullName)"
+            }
+          }
+
+  linux:
+    name: Linux / ${{ matrix.config }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [Debug, Release]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Install dependencies
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y g++-multilib ninja-build pkg-config qt6-base-dev libarchive-dev \
+            libcurl4-openssl-dev:i386 libpipewire-0.3-dev:i386 libgl-dev:i386 \
+            libx11-dev:i386 libxext-dev:i386 libxrandr-dev:i386 libxcursor-dev:i386 libxi-dev:i386
+      - name: Configure and build i686 games
+        env:
+          PKG_CONFIG_PATH: /usr/lib/i386-linux-gnu/pkgconfig
+        run: |
+          cmake -S . -B build/game -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.config }} \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/Linux-i686.cmake -DCMAKE_LIBRARY_PATH=/usr/lib/i386-linux-gnu \
+            -DBUILD_TESTING=ON
+          cmake --build build/game --parallel 4
+      - name: Configure and build the Qt launcher
+        run: |
+          cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.config }} \
+            -DBUILD_QT_LAUNCHER=ON -DBUILD_TESTING=ON
+          cmake --build build/host --parallel 4
+      - name: Verify executables
+        shell: bash
+        run: |
+          for exe in build/game/rewraithed build/game/rewraithed-jly14; do
+            file -b "$exe" | grep -E '^ELF 32-bit.*executable, Intel (80386|i386)'
+          done
+          file -b build/host/rewraithed-launcher | grep -E '^ELF 64-bit.*executable, x86-64'
+          build/host/rewraithed-launcher --version
+      - name: Run i686 game tests
+        run: ctest --test-dir build/game --output-on-failure --no-tests=error
+      - name: Run launcher tests
+        run: ctest --test-dir build/host --output-on-failure --no-tests=error

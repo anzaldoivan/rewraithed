@@ -172,7 +172,11 @@ void CINE_Play(char *strfile, unsigned short mask, int buffers)
         extern int port_dc_movie_play(const char *strfile, unsigned short mask);
         extern int port_pc_movie_play(const char *strfile, unsigned short mask);
 
-        if (port_sr2_movie_play(strfile, mask) || port_dc_movie_play(strfile, mask) || port_pc_movie_play(strfile, mask))
+        if (
+#if defined(_WIN32) || defined(PORT_MPEG2)
+            port_sr2_movie_play(strfile, mask) ||
+#endif
+            port_dc_movie_play(strfile, mask) || port_pc_movie_play(strfile, mask))
         {
             return;
         }

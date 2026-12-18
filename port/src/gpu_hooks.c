@@ -387,8 +387,24 @@ void port_movie_present(void)
 
 static int port_loaded_rows;   /* below, at port_feedback_allowed */
 
+#ifdef __linux__
+static int port_full_page_loaded;
+#endif
+
 int port_LoadImage(RECT16 *rect, u_long *p)
 {
+#ifdef __linux__
+    /* A full-page menu TIM is drawn before DrawOTag. VBlank can already
+     * have advanced PsyCross's display offset by a page during this blit.
+     * Keep both the background and the subsequent text on the draw page. */
+    int fullPage = port_have_draw_env && rect->x == port_draw_env.clip.x && rect->y == port_draw_env.clip.y &&
+                   rect->w == 512 && rect->h >= 240;
+    if (fullPage)
+    {
+        port_frame_lock_take();
+        activeDispEnv.disp.y = rect->y;
+    }
+#endif
     int ret = LoadImage(rect, p);
 
     /* a picture in the display buffers' part of VRAM (port_feedback_allowed) */
@@ -406,6 +422,13 @@ int port_LoadImage(RECT16 *rect, u_long *p)
     }
 
     port_show_vram_write(rect->x, rect->y, rect->w, rect->h);
+#ifdef __linux__
+    if (fullPage)
+    {
+        port_full_page_loaded = 1;
+        port_frame_lock_give();
+    }
+#endif
     port_draw_done_pending = 1;
 
     return ret;
@@ -690,6 +713,13 @@ void port_DrawOTag(u_long *p)
         port_draw_vram_rect(&port_draw_env, d->x, d->y, d->w, d->h);
     }
 
+#ifdef __linux__
+    if (port_full_page_loaded)
+    {
+        activeDispEnv.disp.y = port_draw_env.clip.y;
+        port_full_page_loaded = 0;
+    }
+#endif
     DrawOTag(p);
 
     port_loaded_rows = 0;

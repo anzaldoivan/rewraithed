@@ -11,6 +11,18 @@
 #define _CRT_SECURE_NO_WARNINGS
 #endif
 
+#ifdef __linux__
+/* The game mixes long and pointer-sized words in declarations and callback
+ * signatures. glibc i386 uses int for intptr_t. Equal sizes alone leave
+ * Message.Data and callbacks such as INSTANCE_Query and RazielPost with
+ * incompatible C types. Keep these aliases out of PORT_NATIVE and load
+ * the system headers first through linux_crt.h. */
+_Static_assert(sizeof(long) == 4 && sizeof(void *) == 4, "requires ILP32");
+
+#define intptr_t long
+#define uintptr_t unsigned long
+#endif
+
 /* GCC syntax used in a few places (section placement, inline MIPS asm,
  * the _break() debug trap). None of it means anything on PC. */
 #define __attribute__(x)
@@ -59,5 +71,19 @@ extern long port_heap_size;
 /* C versions of the game's inline-assembly macros; last, as it includes
  * game headers */
 #include "port/hasm_inline.h"
+
+#ifdef __linux__
+int EnterCriticalSection(void);
+void ExitCriticalSection(void);
+int WARPGATE_IsWarpgateInUse(void);
+int port_uncut_is_possessed(Instance *);
+MATRIX *RotMatrixZYX(SVECTOR *, MATRIX *);
+
+#if !PORT_GAME_LIBGTE
+MATRIX *TransposeMatrix(MATRIX *, MATRIX *);
+void LoadAverageShort12(SVECTOR *, SVECTOR *, long, long, SVECTOR *);
+void LoadAverageCol(u_char *, u_char *, long, long, u_char *);
+#endif
+#endif
 
 #endif

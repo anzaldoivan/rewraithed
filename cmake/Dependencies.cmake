@@ -1,16 +1,6 @@
 # Third-party libraries fetched at configure time and linked statically.
-include(FetchContent)
-
 set(FETCHCONTENT_QUIET OFF)
-
-# --- SDL2 -------------------------------------------------------------------
-set(SDL_SHARED OFF CACHE BOOL "" FORCE)
-set(SDL_STATIC ON  CACHE BOOL "" FORCE)
-set(SDL_TEST   OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(SDL2
-    URL https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.tar.gz
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-)
+configure_static_sdl()
 
 # --- OpenAL Soft ------------------------------------------------------------
 set(LIBTYPE STATIC CACHE STRING "" FORCE)
@@ -34,4 +24,14 @@ FetchContent_Declare(pl_mpeg
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(ALSOFT_EMBED_HRTF_DATA OFF CACHE BOOL "")
+endif()
 FetchContent_MakeAvailable(SDL2 openal pl_mpeg)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
+    pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl)
+    configure_linux_sdl_target("${sdl2_SOURCE_DIR}")
+endif()

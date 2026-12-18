@@ -1,3 +1,6 @@
+#ifndef _WIN32
+#include "content_linux.h"
+#endif
 /*
  * Loose files that replace files in BIGFILE.DAT (wrappers for LOAD3D.c,
  * renamed there to <name>_psx through port/overrides.txt).
@@ -45,7 +48,12 @@ typedef struct ModFile
     BigFileEntry entry;
 } ModFile;
 
+#ifdef __linux__
+/* Keep the 1.7 MiB replacement table out of the low 24-bit GPU address space. */
+static ModFile *mod_files;
+#else
 static ModFile mod_files[MAX_MOD_FILES];
+#endif
 static int mod_count;
 static int mod_next_lba;
 static long bigfile_base_lba;
@@ -141,6 +149,13 @@ static void add_mod_file(const char *game_path, const char *disk_path, void *ctx
 
     fseek(f, 0, SEEK_END);
     size = ftell(f);
+#ifdef __linux__
+    if (size < 0 || size > 0x7ffff000L)
+    {
+        fclose(f);
+        return;
+    }
+#endif
     fseek(f, 0, SEEK_SET);
 
     bytes = (unsigned char *)malloc((size_t)(size > 0 ? size : 1));
@@ -165,6 +180,12 @@ static void add_mod_data(const char *game_path, const unsigned char *bytes, long
     unsigned long sum;
     long i;
 
+#ifdef __linux__
+    if (size < 0 || size > 0x7ffff000L)
+    {
+        return;
+    }
+#endif
     if (mod_count >= MAX_MOD_FILES)
     {
         fprintf(stderr, "[rewraithed] mods: more than %d files, ignoring %s\n", MAX_MOD_FILES, from);
@@ -1017,6 +1038,18 @@ void LOAD_InitCdLoader(char *bigFileName, char *voiceFileName)
          * rechargers, qol.c, use pillars1's objects while under1's
          * directory is the current one) */
         read_disc_directories();
+#ifdef __linux__
+        if (mod_files == NULL)
+        {
+            mod_files = calloc(MAX_MOD_FILES, sizeof(*mod_files));
+            if (mod_files == NULL)
+            {
+                fprintf(stderr, "[rewraithed] cannot allocate mod table\n");
+                LOAD_InitCdLoader_psx(bigFileName, voiceFileName);
+                return;
+            }
+        }
+#endif
         add_uncut_lost_files();
         add_earlier_areas();
         add_uncut_lost_units();

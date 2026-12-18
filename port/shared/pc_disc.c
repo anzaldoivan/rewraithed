@@ -6,7 +6,11 @@
  * sectors), whose root directory is read as ISO 9660.
  */
 #define WIN32_LEAN_AND_MEAN
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include "content_linux.h"
+#endif
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -118,7 +122,11 @@ static int image_read(Image *im, long lba, long length, unsigned char *out)
     {
         long n = (length > USER_DATA) ? USER_DATA : length;
 
+#ifdef _WIN32
         if (fseek(im->f, lba * (long)im->sectorSize + im->dataOffset, SEEK_SET) != 0)
+#else
+        if (_fseeki64(im->f, lba * (long long)im->sectorSize + im->dataOffset, SEEK_SET) != 0)
+#endif
         {
             return 0;
         }
@@ -186,6 +194,12 @@ static int image_find(Image *im, const char *name, long *lba, long *length)
             continue;
         }
 
+#ifdef __linux__
+        if (recLen < 34 || recLen > dirLen - pos || dir[pos + 32] > recLen - 33)
+        {
+            break;
+        }
+#endif
         idLen = dir[pos + 32];
         id = (const char *)&dir[pos + 33];
 

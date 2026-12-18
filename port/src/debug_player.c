@@ -18,6 +18,9 @@
 #include <string.h>
 
 #include "common.h"
+#ifdef __linux__
+#include "Game/STREAM.h"
+#endif
 #include "Game/CAMERA.h"
 
 extern GameTracker gameTrackerX;

@@ -80,7 +80,7 @@ macro(_game_patch_store file)
     set(_patched_files ${_patched_files} "${file}" PARENT_SCOPE)
 endmacro()
 
-# port/fixups.cmake: game_fixup(<file> FIND <text> REPLACE <text>)
+# port/fixups.cmake: game_fixup(<file> [REQUIRED] FIND <text> REPLACE <text>)
 # A file named with -JLY14 applies to the prototype only.
 function(game_fixup file)
     if(GAME_VERSION STREQUAL "RETAIL" AND file MATCHES "-JLY14\\.c$")
@@ -88,12 +88,24 @@ function(game_fixup file)
     endif()
     game_version_file(file "${file}")
     # PARSE_ARGV keeps ';' inside FIND/REPLACE text intact.
-    cmake_parse_arguments(PARSE_ARGV 1 FX "" "FIND;REPLACE" "")
+    cmake_parse_arguments(PARSE_ARGV 1 FX "REQUIRED" "FIND;REPLACE" "")
     _game_patch_load("${file}")
     string(FIND "${_text}" "${FX_FIND}" _pos)
     if(_pos EQUAL -1)
+        if(FX_REQUIRED)
+            message(FATAL_ERROR "Required fixup no longer applies to ${file} (${GAME_VERSION}): ${FX_FIND}")
+        endif()
         message(WARNING "fixup no longer applies to ${file} (${GAME_VERSION}): ${FX_FIND}")
         return()
+    endif()
+    if(FX_REQUIRED)
+        string(LENGTH "${FX_FIND}" _length)
+        math(EXPR _next "${_pos} + ${_length}")
+        string(SUBSTRING "${_text}" ${_next} -1 _tail)
+        string(FIND "${_tail}" "${FX_FIND}" _duplicate)
+        if(NOT _duplicate EQUAL -1)
+            message(FATAL_ERROR "Required fixup matches multiple sites in ${file} (${GAME_VERSION}): ${FX_FIND}")
+        endif()
     endif()
     string(REPLACE "${FX_FIND}" "${FX_REPLACE}" _text "${_text}")
     _game_patch_store("${file}")
@@ -506,20 +518,40 @@ file(GLOB_RECURSE PORT_SRCS CONFIGURE_DEPENDS "${PORT_DIR}/src/*.c" "${PORT_DIR}
 # game prefix, e.g. because <windows.h> has its own RECT.
 file(GLOB_RECURSE PORT_NATIVE_SRCS CONFIGURE_DEPENDS "${PORT_DIR}/src/native/*.c" "${PORT_DIR}/src/native/*.cpp")
 
-# port/shared: settings code the launcher uses as well (plain host code too)
-set(PORT_SHARED_SRCS "${PORT_DIR}/shared/settings.c" "${PORT_DIR}/shared/dc_disc.c" "${PORT_DIR}/shared/proto_disc.c" "${PORT_DIR}/shared/proto_areas.c" "${PORT_DIR}/shared/proto_convert.c" "${PORT_DIR}/shared/pc_disc.c" "${PORT_DIR}/shared/mod_list.c" "${PORT_DIR}/shared/mod_folders.c" "${PORT_DIR}/shared/sr2_disc.c" "${PORT_DIR}/shared/lost_levels.c")
-list(APPEND PORT_SRCS ${PORT_SHARED_SRCS})
+# Split the recursive glob so each build can select its own native sources.
+list(REMOVE_ITEM PORT_SRCS ${PORT_NATIVE_SRCS})
+if(WIN32)
+    list(FILTER PORT_NATIVE_SRCS EXCLUDE REGEX "_linux[.]c$")
+else()
+    select_linux_sources()
+endif()
+list(APPEND PORT_SRCS ${PORT_NATIVE_SRCS} ${PORT_SHARED_SRCS})
 list(APPEND PORT_NATIVE_SRCS ${PORT_SHARED_SRCS})
 
 if(_psycross_first_pass)
     set_source_files_properties(${PORT_NATIVE_SRCS} PROPERTIES COMPILE_DEFINITIONS PORT_NATIVE)
-    set_property(SOURCE "${PORT_DIR}/src/native/discord_rpc.c" APPEND PROPERTY COMPILE_DEFINITIONS
+    if(WIN32)
+        set(discord_source discord_rpc.c)
+        set(achievements_source achievements_win32.c)
+    else()
+        set(discord_source discord_linux.c)
+        set(achievements_source achievements_linux.c)
+    endif()
+
+    set_property(
+        SOURCE "${PORT_DIR}/src/native/${discord_source}"
+        APPEND PROPERTY COMPILE_DEFINITIONS
         "REWRAITHED_DISCORD_APP_ID=\"${REWRAITHED_DISCORD_APP_ID}\""
-        "REWRAITHED_VERSION_TEXT=\"${REWRAITHED_VERSION}\"")
-    set_property(SOURCE "${PORT_DIR}/src/native/achievements_win32.c" APPEND PROPERTY COMPILE_DEFINITIONS
-        "REWRAITHED_VERSION_TEXT=\"${REWRAITHED_VERSION}\"")
-    set_property(SOURCE "${PORT_DIR}/src/native/achievements_win32.c" APPEND PROPERTY INCLUDE_DIRECTORIES
-        "${RCHEEVOS_DIR}/src")
+        "REWRAITHED_VERSION_TEXT=\"${REWRAITHED_VERSION}\""
+    )
+    set_property(
+        SOURCE "${PORT_DIR}/src/native/${achievements_source}"
+        APPEND PROPERTY COMPILE_DEFINITIONS "REWRAITHED_VERSION_TEXT=\"${REWRAITHED_VERSION}\""
+    )
+    set_property(
+        SOURCE "${PORT_DIR}/src/native/${achievements_source}"
+        APPEND PROPERTY INCLUDE_DIRECTORIES "${RCHEEVOS_DIR}/src"
+    )
 endif()
 
 add_executable(${GAME_TARGET} ${GAME_SRCS} ${OVERLAY_SRCS} ${PORT_SRCS} ${GAME_ASM_OUTPUTS})
@@ -576,7 +608,19 @@ if(MSVC)
     target_link_options(${GAME_TARGET} PRIVATE /DYNAMICBASE:NO /FIXED /BASE:0x400000 /LARGEADDRESSAWARE)
     set_target_properties(${GAME_TARGET} PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 else()
+    if(NOT WIN32)
+        # Load the Linux system and SDL headers before the game prefix masks
+        # the compiler keywords used by the decompiled MIPS sources.
+        target_compile_options(${GAME_TARGET} PRIVATE "SHELL:-include '${PORT_DIR}/include/port/linux_crt.h'")
+    endif()
     target_compile_options(${GAME_TARGET} PRIVATE -include "${PORT_DIR}/include/port/prefix.h")
 endif()
 
-target_link_libraries(${GAME_TARGET} PRIVATE rewraithed_hasm psycross rcheevos SDL2::SDL2-static mfplat mfuuid ole32 winhttp)
+if(WIN32)
+    target_link_libraries(${GAME_TARGET} PRIVATE
+        rewraithed_hasm psycross rcheevos SDL2::SDL2-static
+        mfplat mfuuid ole32 winhttp
+    )
+else()
+    configure_linux_game(${GAME_TARGET})
+endif()

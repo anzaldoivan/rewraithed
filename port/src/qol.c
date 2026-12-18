@@ -13,6 +13,11 @@
 #include "common.h"
 #include "Game/PHYSOBS.h"
 #include "Game/STREAM.h"
+#ifdef __linux__
+#include "Game/INSTANCE.h"
+
+long INSTANCE_Introduced(Intro *intro, short streamUnitID);
+#endif
 
 #include <stdio.h>
 #include <string.h>

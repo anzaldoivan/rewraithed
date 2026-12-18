@@ -123,6 +123,15 @@ extern const char *const port_joy_button_names[JOY_BUTTON_COUNT];
 /* the game's settings (port/src/pc_main.c) */
 extern PortSettings port_settings;
 
+#ifdef __linux__
+char *port_key_slot(PortSettings *s, int slot);
+void port_assign_key(PortSettings *s, int slot, const char *name);
+void port_assign_button(PortSettings *s, int pad, int slot, int value);
+int port_debug_active(const PortSettings *s);
+int port_experimental(const PortSettings *s);
+#endif
+
+int port_settings_resolution(PortSettings *s, const char *value);
 void port_settings_defaults(PortSettings *s);
 
 /* both return 0 on failure (missing file: defaults are kept) */

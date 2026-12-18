@@ -47,8 +47,13 @@ static volatile int irq_held;
 
 /* per thread: inside an interrupt handler (depth), and whether entering it
  * took the lock */
+#ifdef _WIN32
 static __declspec(thread) int irq_handler_depth;
 static __declspec(thread) int irq_handler_locked;
+#else
+static _Thread_local int irq_handler_depth;
+static _Thread_local int irq_handler_locked;
+#endif
 
 static long (*rc1_func)();
 static volatile int rc1_enabled;

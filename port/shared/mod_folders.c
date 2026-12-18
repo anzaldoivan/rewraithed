@@ -2,7 +2,11 @@
  * Mod folders (mod_folders.h).
  */
 #define WIN32_LEAN_AND_MEAN
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include "content_linux.h"
+#endif
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -128,7 +132,12 @@ int mod_folders_list(FolderMod *out, int max)
         char ini[MAX_PATH];
 
         if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (found.cFileName[0] == '.') ||
+#ifdef _WIN32
             (strlen(found.cFileName) >= FOLDER_MOD_NAME) || (count >= max))
+#else
+            strpbrk(found.cFileName, "\r\n=[]") != NULL || (strlen(found.cFileName) >= FOLDER_MOD_NAME) ||
+            (count >= max))
+#endif
         {
             continue;
         }

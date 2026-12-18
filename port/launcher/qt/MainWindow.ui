@@ -1,0 +1,533 @@
+<ui version="4.0">
+    <class>MainWindow</class>
+    <widget class="QMainWindow" name="MainWindow">
+        <property name="windowTitle">
+            <string>Rewraithed</string>
+        </property>
+        <widget class="QWidget" name="centralwidget">
+            <layout class="QVBoxLayout" name="mainLayout">
+                <item>
+                    <widget class="QLabel" name="version" />
+                </item>
+                <item>
+                    <layout class="QHBoxLayout" name="columns">
+                        <item>
+                            <widget class="QGroupBox" name="Video">
+                                <property name="title">
+                                    <string>Video</string>
+                                </property>
+                                <layout class="QFormLayout" name="VideoForm">
+                                    <item row="0" column="0">
+                                        <widget class="QLabel" name="displayLabel">
+                                            <property name="text">
+                                                <string>Display</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="0" column="1" colspan="1">
+                                        <widget class="QComboBox" name="display">
+                                            <property name="toolTip">
+                                                <string>Fullscreen takes over the screen at the chosen resolution. Windowed opens a window of that size. Borderless covers the screen with a window, which is quicker to switch away from.</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="1" column="0">
+                                        <widget class="QLabel" name="resolutionLabel">
+                                            <property name="text">
+                                                <string>Resolution</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="1" column="1" colspan="1">
+                                        <widget class="QComboBox" name="resolution">
+                                            <property name="toolTip">
+                                                <string>The size the game is drawn at, in pixels: the screen mode in fullscreen, or the size of the window. Each size the monitor offers is listed once per refresh rate it has at that size; the rate is used in fullscreen. Windowed and borderless keep the desktop's own rate.</string>
+                                            </property>
+                                            <property name="editable">
+                                                <bool>true</bool>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="2" column="0">
+                                        <widget class="QLabel" name="scaleLinearLabel">
+                                            <property name="text">
+                                                <string>Scaling</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="2" column="1" colspan="1">
+                                        <widget class="QComboBox" name="scaleLinear">
+                                            <property name="toolTip">
+                                                <string>How movies and 2D screens are enlarged to the window. Nearest keeps their pixels sharp, Bilinear smooths them.</string>
+                                            </property>
+                                            <item>
+                                                <property name="text">
+                                                    <string>Nearest</string>
+                                                </property>
+                                            </item>
+                                            <item>
+                                                <property name="text">
+                                                    <string>Bilinear</string>
+                                                </property>
+                                            </item>
+                                        </widget>
+                                    </item>
+                                    <item row="3" column="0">
+                                        <widget class="QLabel" name="rendererLabel">
+                                            <property name="text">
+                                                <string>Renderer</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="3" column="1" colspan="1">
+                                        <widget class="QComboBox" name="renderer">
+                                            <property name="toolTip">
+                                                <string>The graphics API the game draws with. OpenGL 3.3 is the only one for now.</string>
+                                            </property>
+                                            <item>
+                                                <property name="text">
+                                                    <string>OpenGL 3.3</string>
+                                                </property>
+                                            </item>
+                                        </widget>
+                                    </item>
+                                    <item row="4" column="0" colspan="2">
+                                        <widget class="QCheckBox" name="vsync">
+                                            <property name="text">
+                                                <string>VSync</string>
+                                            </property>
+                                            <property name="toolTip">
+                                                <string>Waits for the monitor to finish each refresh before showing a new frame, which stops tearing.</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="5" column="0" colspan="2">
+                                        <widget class="QCheckBox" name="pillarbox">
+                                            <property name="text">
+                                                <string>Pillarboxing</string>
+                                            </property>
+                                            <property name="toolTip">
+                                                <string>Keeps the game's original 4:3 shape on wide screens, with black bars at the sides. With No, the picture is stretched to fill the window.</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="6" column="0">
+                                        <widget class="QLabel" name="filteringLabel">
+                                            <property name="text">
+                                                <string>Filtering</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="6" column="1" colspan="1">
+                                        <widget class="QComboBox" name="filtering">
+                                            <property name="toolTip">
+                                                <string>How 3D textures are drawn. Off keeps the sharp pixels of the PlayStation, Bilinear smooths them.</string>
+                                            </property>
+                                            <item>
+                                                <property name="text">
+                                                    <string>Off</string>
+                                                </property>
+                                            </item>
+                                            <item>
+                                                <property name="text">
+                                                    <string>Bilinear</string>
+                                                </property>
+                                            </item>
+                                        </widget>
+                                    </item>
+                                    <item row="7" column="0" colspan="2">
+                                        <widget class="QCheckBox" name="pgxp">
+                                            <property name="text">
+                                                <string>Use PGXP</string>
+                                            </property>
+                                            <property name="toolTip">
+                                                <string>EXPERIMENTAL: may cause visual artifacts. Places 3D geometry with sub-pixel precision instead of snapping it to whole PlayStation pixels, which reduces the wobbling of polygons as they move.</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="8" column="0">
+                                        <widget class="QLabel" name="antialiasingLabel">
+                                            <property name="text">
+                                                <string>Antialiasing</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="8" column="1" colspan="1">
+                                        <widget class="QComboBox" name="antialiasing">
+                                            <property name="toolTip">
+                                                <string>Smooths the jagged edges of polygons. Higher values look smoother but need a faster graphics card.</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="9" column="0">
+                                        <widget class="QLabel" name="fpsLimitLabel">
+                                            <property name="text">
+                                                <string>FPS Limit</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="9" column="1" colspan="1">
+                                        <widget class="QComboBox" name="fpsLimit">
+                                            <property name="toolTip">
+                                                <string>How many frames a second the game runs at. 30 is the original rate of the game, 60 is smoother.</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="10" column="0">
+                                        <widget class="QLabel" name="gameVersionLabel">
+                                            <property name="text">
+                                                <string>Game Version</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="10" column="1" colspan="1">
+                                        <widget class="QComboBox" name="gameVersion">
+                                            <property name="toolTip">
+                                                <string>Which game Play starts. Retail: the game as released in the US, from its disc image in the disc folder next to the game. July 14: the prototype of July 14, 1999, once Load Earlier Areas has unpacked its archive from the proto folder.</string>
+                                            </property>
+                                            <item>
+                                                <property name="text">
+                                                    <string>Retail</string>
+                                                </property>
+                                            </item>
+                                            <item>
+                                                <property name="text">
+                                                    <string>July 14</string>
+                                                </property>
+                                            </item>
+                                        </widget>
+                                    </item>
+                                </layout>
+                            </widget>
+                        </item>
+                        <item>
+                            <widget class="QGroupBox" name="Game">
+                                <property name="title">
+                                    <string>Game</string>
+                                </property>
+                                <layout class="QFormLayout" name="GameForm">
+                                    <item row="0" column="0">
+                                        <widget class="QLabel" name="skipIntrosLabel">
+                                            <property name="text">
+                                                <string>Skip Intros</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="0" column="1" colspan="1">
+                                        <widget class="QComboBox" name="skipIntros">
+                                            <property name="toolTip">
+                                                <string>Skip to Menu leaves out the logos and goes to the main menu. Skip to Game also leaves out the menu and starts the game right away.</string>
+                                            </property>
+                                            <item>
+                                                <property name="text">
+                                                    <string>Don't Skip</string>
+                                                </property>
+                                            </item>
+                                            <item>
+                                                <property name="text">
+                                                    <string>Skip to Menu</string>
+                                                </property>
+                                            </item>
+                                            <item>
+                                                <property name="text">
+                                                    <string>Skip to Game</string>
+                                                </property>
+                                            </item>
+                                        </widget>
+                                    </item>
+                                    <item row="1" column="0">
+                                        <widget class="QLabel" name="ditheringLabel">
+                                            <property name="text">
+                                                <string>Dithering</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="1" column="1" colspan="1">
+                                        <widget class="QComboBox" name="dithering">
+                                            <property name="toolTip">
+                                                <string>The PlayStation's dot pattern that hides color banding. Off gives smoother colors, On looks like the original.</string>
+                                            </property>
+                                            <item>
+                                                <property name="text">
+                                                    <string>Off</string>
+                                                </property>
+                                            </item>
+                                            <item>
+                                                <property name="text">
+                                                    <string>On</string>
+                                                </property>
+                                            </item>
+                                        </widget>
+                                    </item>
+                                    <item row="2" column="0">
+                                        <widget class="QLabel" name="blendDistancesLabel">
+                                            <property name="text">
+                                                <string>Blend Distances</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="2" column="1" colspan="1">
+                                        <widget class="QComboBox" name="blendDistances">
+                                            <property name="toolTip">
+                                                <string>How the far edge of the fog meets the background. PSX Blend draws the colours next to the fog's as the fog, as the PlayStation's screen shows them, so a doorway in the distance doesn't show as a faint flat shape. Original leaves them as the game draws them. In game, F10 switches between them.</string>
+                                            </property>
+                                            <item>
+                                                <property name="text">
+                                                    <string>Original</string>
+                                                </property>
+                                            </item>
+                                            <item>
+                                                <property name="text">
+                                                    <string>PSX Blend</string>
+                                                </property>
+                                            </item>
+                                        </widget>
+                                    </item>
+                                    <item row="3" column="0" colspan="2">
+                                        <widget class="QCheckBox" name="debugMenu">
+                                            <property name="text">
+                                                <string>Enable Debug Menu</string>
+                                            </property>
+                                            <property name="toolTip">
+                                                <string>Opens the game's debug menu. In game, press Backspace, or Attack and Feed at the same time. Retail had its menu emptied: it gets July 14's.</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="4" column="0" colspan="2">
+                                        <widget class="QCheckBox" name="logging">
+                                            <property name="toolTip">
+                                                <string>Write game diagnostics to rewraithed.log and video memory allocations to vram.log.</string>
+                                            </property>
+                                            <property name="text">
+                                                <string>Enable Logging</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="5" column="0" colspan="2">
+                                        <widget class="QCheckBox" name="noLetterbox">
+                                            <property name="text">
+                                                <string>Disable Cutscene Bars</string>
+                                            </property>
+                                            <property name="toolTip">
+                                                <string>Leaves out the black bars at the top and bottom of the screen during cutscenes, so they fill the picture.</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="6" column="0" colspan="2">
+                                        <widget class="QCheckBox" name="discordPresence">
+                                            <property name="text">
+                                                <string>Discord Rich Presence</string>
+                                            </property>
+                                            <property name="toolTip">
+                                                <string>Shows on your Discord profile that you are playing Rewraithed, with the area you are in and the realm. Needs the Discord app running on this PC.</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="7" column="0">
+                                        <widget class="QLabel" name="gameMoviesLabel">
+                                            <property name="text">
+                                                <string>Game Movies</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="7" column="1" colspan="1">
+                                        <widget class="QComboBox" name="gameMovies">
+                                            <property name="toolTip">
+                                                <string>Use your own Dreamcast GDI in dreamcast/, PC disc or RPL movies in movies/, or the PlayStation disc.</string>
+                                            </property>
+                                            <item>
+                                                <property name="text">
+                                                    <string>DC</string>
+                                                </property>
+                                            </item>
+                                            <item>
+                                                <property name="text">
+                                                    <string>PC</string>
+                                                </property>
+                                            </item>
+                                            <item>
+                                                <property name="text">
+                                                    <string>PSX</string>
+                                                </property>
+                                            </item>
+                                        </widget>
+                                    </item>
+                                    <item row="8" column="0" colspan="2">
+                                        <widget class="QCheckBox" name="dcModels">
+                                            <property name="text">
+                                                <string>Use DC Models</string>
+                                            </property>
+                                            <property name="toolTip">
+                                                <string>EXPERIMENTAL: may cause visual artifacts or change how the game plays. Draws Raziel and Kain with their more detailed models from the Dreamcast version. Needs your own dump of the Dreamcast disc (the .gdi file and its track files) in the dreamcast folder next to the game.</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="9" column="0" colspan="2">
+                                        <widget class="QCheckBox" name="protoAssets">
+                                            <property name="text">
+                                                <string>Use Proto Assets</string>
+                                            </property>
+                                            <property name="toolTip">
+                                                <string>Uses assets from the April 14, 1999 prototype that the July build lacks: the Spirit Glyph's own icon (with -uncut). Needs your own image of that prototype's disc in the proto folder next to the game, or in a folder inside it (as Load Earlier Areas leaves it).</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="10" column="0" colspan="2">
+                                        <layout class="QHBoxLayout" name="controlsRow">
+                                            <item>
+                                                <widget class="QPushButton" name="keyboard">
+                                                    <property name="toolTip">
+                                                        <string>Change primary and alternate keys and mouse buttons. Backspace clears a key.</string>
+                                                    </property>
+                                                    <property name="text">
+                                                        <string>Keyboard and Mouse</string>
+                                                    </property>
+                                                </widget>
+                                            </item>
+                                            <item>
+                                                <widget class="QPushButton" name="controller">
+                                                    <property name="toolTip">
+                                                        <string>Assign controller buttons. The left stick also moves.</string>
+                                                    </property>
+                                                    <property name="text">
+                                                        <string>Joystick</string>
+                                                    </property>
+                                                </widget>
+                                            </item>
+                                        </layout>
+                                    </item>
+                                    <item row="11" column="0" colspan="2">
+                                        <widget class="QCheckBox" name="joystick">
+                                            <property name="text">
+                                                <string>Enable Joystick</string>
+                                            </property>
+                                        </widget>
+                                    </item>
+                                    <item row="12" column="0" colspan="2">
+                                        <layout class="QHBoxLayout" name="accountRow">
+                                            <item>
+                                                <widget class="QCheckBox" name="achievements">
+                                                    <property name="text">
+                                                        <string>RetroAchievements</string>
+                                                    </property>
+                                                </widget>
+                                            </item>
+                                            <item>
+                                                <widget class="QPushButton" name="login">
+                                                    <property name="toolTip">
+                                                        <string>Casual mode requires the US retail disc, default area, no Parameters and no debug menu.</string>
+                                                    </property>
+                                                    <property name="text">
+                                                        <string>Log-in to RetroAchievements</string>
+                                                    </property>
+                                                </widget>
+                                            </item>
+                                        </layout>
+                                    </item>
+                                </layout>
+                            </widget>
+                        </item>
+                    </layout>
+                </item>
+                <item>
+                    <layout class="QHBoxLayout" name="actions1">
+                        <item>
+                            <widget class="QPushButton" name="earlier">
+                                <property name="toolTip">
+                                    <string>Select a dated prototype in proto/. ZIP and 7z archives are unpacked before conversion.</string>
+                                </property>
+                                <property name="text">
+                                    <string>Load Earlier Areas</string>
+                                </property>
+                            </widget>
+                        </item>
+                        <item>
+                            <widget class="QPushButton" name="lost">
+                                <property name="toolTip">
+                                    <string>Convert the Lost Levels from your Steam installation of Soul Reaver I-II Remastered.</string>
+                                </property>
+                                <property name="text">
+                                    <string>Load Lost Levels</string>
+                                </property>
+                            </widget>
+                        </item>
+                        <item>
+                            <widget class="QCheckBox" name="focusWindow">
+                                <property name="toolTip">
+                                    <string>Pause on focus loss. In fullscreen, try exclusive PipeWire audio while focused.</string>
+                                </property>
+                                <property name="text">
+                                    <string>Focus Game Window</string>
+                                </property>
+                            </widget>
+                        </item>
+                        <item>
+                            <widget class="QPushButton" name="qols">
+                                <property name="toolTip">
+                                    <string>Change Underworld rechargers and block puzzle enemy respawns.</string>
+                                </property>
+                                <property name="text">
+                                    <string>QoLs</string>
+                                </property>
+                            </widget>
+                        </item>
+                        <item>
+                            <widget class="QPushButton" name="mods">
+                                <property name="toolTip">
+                                    <string>Manage built-in mods and folders with a mod.ini.</string>
+                                </property>
+                                <property name="text">
+                                    <string>Mods</string>
+                                </property>
+                            </widget>
+                        </item>
+                    </layout>
+                </item>
+                <item>
+                    <layout class="QHBoxLayout" name="launch">
+                        <item>
+                            <widget class="QLabel" name="areaLabel">
+                                <property name="text">
+                                    <string>Area</string>
+                                </property>
+                            </widget>
+                        </item>
+                        <item>
+                            <widget class="QComboBox" name="area">
+                                <property name="toolTip">
+                                    <string>Choose a starting area or use the disc default.</string>
+                                </property>
+                                <item>
+                                    <property name="text">
+                                        <string>Disc default</string>
+                                    </property>
+                                </item>
+                            </widget>
+                        </item>
+                        <item>
+                            <widget class="QLabel" name="paramsLabel">
+                                <property name="text">
+                                    <string>Parameters</string>
+                                </property>
+                            </widget>
+                        </item>
+                        <item>
+                            <widget class="QLineEdit" name="parameters">
+                                <property name="toolTip">
+                                    <string>Additional command-line options. Enclose paths containing spaces in double quotes.</string>
+                                </property>
+                            </widget>
+                        </item>
+                        <item>
+                            <widget class="QPushButton" name="playButton">
+                                <property name="text">
+                                    <string>Play</string>
+                                </property>
+                            </widget>
+                        </item>
+                    </layout>
+                </item>
+            </layout>
+        </widget>
+    </widget>
+</ui>

@@ -112,7 +112,12 @@ static void save_framebuffer(const char *path)
  * at half the window's size, as recording/frame_<n>.bmp next to the game,
  * up to RECORD_MAX frames. For catching what only shows for a moment. */
 #ifndef NDEBUG
+#ifdef _WIN32
 #include <direct.h>
+#else
+#include <sys/stat.h>
+#define _mkdir(path) mkdir(path, 0700)
+#endif
 
 #define RECORD_MAX  600
 
@@ -336,7 +341,9 @@ void port_debug_frame(void)
 
     frame_count++;
 
+#ifdef _WIN32
     port_watchdog_kick();
+#endif
 
     apply_keys();
 

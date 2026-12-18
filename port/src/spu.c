@@ -1145,6 +1145,9 @@ static void spu_open_device(void)
     }
 
     SDL_PauseAudioDevice(spu_device, 0);
+#ifdef __linux__
+    printf("[rewraithed] SDL shared audio active\n");
+#endif
 }
 
 /* --- libspu -------------------------------------------------------------- */
@@ -1155,6 +1158,9 @@ int port_excl_start(void (*fill)(short *out, int frames), int srcRate);  /* nati
 void port_excl_stop(void);
 int port_excl_dead(void);
 
+#ifdef __linux__
+void port_osd_note(const char *fmt, ...);
+#endif
 static int spu_exclusive;
 static int spu_exclusiveFailed;
 
@@ -1179,6 +1185,9 @@ void port_spu_exclusive(int want)
         spu_exclusive = 0;
         spu_exclusiveFailed = 1;
         spu_open_device();
+#ifdef __linux__
+        port_osd_note(spu_device ? "Audio: SDL shared" : "Audio unavailable");
+#endif
         return;
     }
 
@@ -1206,12 +1215,18 @@ void port_spu_exclusive(int want)
         /* not this time, nor later: back to SDL */
         spu_exclusiveFailed = 1;
         spu_open_device();
+#ifdef __linux__
+        port_osd_note(spu_device ? "Audio: SDL shared" : "Audio unavailable");
+#endif
     }
     else
     {
         port_excl_stop();
         spu_exclusive = 0;
         spu_open_device();
+#ifdef __linux__
+        port_osd_note(spu_device ? "Audio: SDL shared" : "Audio unavailable");
+#endif
     }
 }
 

@@ -16,6 +16,46 @@
 #
 #   game_fixup(<file under soul-re/src>  FIND <text>  REPLACE <text>)
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # R3000 DIV returns a signed quotient even at zero distance.
+    game_fixup(Game/MONSTER/SOUL.c REQUIRED
+        FIND [=[long SOUL_CalcAccel(long delta, long vel, long magnitude)
+{
+    long rv;]=]
+        REPLACE [=[long SOUL_CalcAccel(long delta, long vel, long magnitude)
+{
+    long rv;
+
+    if (magnitude == 0)
+    {
+        long scale = (delta > 0 ? vel < 0 : vel > 0) ? 16 : 5;
+
+        return (delta * scale < 0) ? 1 : -1;
+    }]=])
+
+    # Use the R3000 DIVU quotient and remainder with 32-bit fixed-point wrapping.
+    game_fixup(Game/PSX/AADLIB.c REQUIRED
+        FIND    "#include \"Game/PSX/AADLIB.h\""
+        REPLACE "#include \"Game/PSX/AADLIB.h\"\n#include \"port/psx_division.h\"")
+    game_fixup(Game/PSX/AADLIB.c REQUIRED
+        FIND "    tickTime = ((tempo->quarterNoteTime / tempo->ppqn) << 16) + (((tempo->quarterNoteTime % tempo->ppqn) << 16) / tempo->ppqn);"
+        REPLACE [=[    tickTime = (port_psx_udiv(tempo->quarterNoteTime, tempo->ppqn) << 16) +
+               port_psx_udiv(port_psx_urem(tempo->quarterNoteTime, tempo->ppqn) << 16, tempo->ppqn);]=])
+    game_fixup(Game/PSX/AADLIB.c REQUIRED
+        FIND    "aadUpdateRate[aadMem->updateMode & 0x3] / tickTime"
+        REPLACE "port_psx_udiv(aadUpdateRate[aadMem->updateMode & 0x3], tickTime)")
+    game_fixup(Game/PSX/AADLIB.c REQUIRED
+        FIND    "aadUpdateRate[aadMem->updateMode & 0x3] % slot->tempo.tickTimeFixed"
+        REPLACE "port_psx_urem(aadUpdateRate[aadMem->updateMode & 0x3], slot->tempo.tickTimeFixed)")
+
+    game_fixup(Game/PSX/AADSQCMD.c REQUIRED
+        FIND    "#include \"Game/PSX/AADSQCMD.h\""
+        REPLACE "#include \"Game/PSX/AADSQCMD.h\"\n#include \"port/psx_division.h\"")
+    game_fixup(Game/PSX/AADSQCMD.c REQUIRED
+        FIND    "tempo.quarterNoteTime /= event->dataByte[0];"
+        REPLACE "tempo.quarterNoteTime = port_psx_udiv(tempo.quarterNoteTime, event->dataByte[0]);")
+endif()
+
 # GNU C: arithmetic on void* (byte offset).
 game_fixup(Game/PHYSOBS.c
     FIND    "(BreakOffData *)(instance->extraData + 4)"
@@ -1223,3 +1263,40 @@ game_fixup(Game/REAVER.c
 game_fixup(Game/REAVER.c
     FIND    "            FireReaverFlag = 0;\n        }\n\n        SoulReaverImbue"
     REPLACE "            FireReaverFlag = 0;\n            port_qol_reaver_light_end(instance);\n        }\n\n        SoulReaverImbue")
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # PsyCross already writes to stdout. The Linux logging adapter redirects
+    # stdout when enabled, so avoid also creating a second case-variant file.
+    psycross_fixup(PsyX_main.cpp
+        FIND    "\tPsyX_Log_Initialise();"
+        REPLACE "\t/* logging is configured by pc_main */")
+    psycross_fixup(PsyX_main.cpp FIND "printf(pTempBuffer);" REPLACE "printf(\"%s\", pTempBuffer);")
+    # SDL can unload the GL driver when the last window closes. Release
+    # the renderer while its context and entry points are still valid.
+    psycross_fixup(PsyX_main.cpp
+        FIND "\tSDL_DestroyWindow(g_window);\n\tg_window = NULL;\n\n\tGR_Shutdown();"
+        REPLACE "\tSDL_GLContext context = SDL_GL_GetCurrentContext();\n\tif (context)\n\t{\n\t\tGR_Shutdown();\n\t\tSDL_GL_DeleteContext(context);\n\t}\n\tSDL_DestroyWindow(g_window);\n\tg_window = NULL;")
+    # Haptics may be unavailable even with working SDL controller input.
+    psycross_fixup(pad/PsyX_pad.cpp
+        FIND "SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER | SDL_INIT_HAPTIC)"
+        REPLACE "SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER)")
+    # FX reads the first nine shorts of MATH3D's padded identity matrix.
+    game_fixup(Game/FX.c FIND "short identityMatrix[3][3];" REPLACE "extern short identityMatrix[3][3];")
+    # Match the types in PsyCross headers on the ILP32 ABI.
+    psycross_fixup(psx/LIBGTE.C FIND "inline int fst_min(" REPLACE "static inline int fst_min(")
+    psycross_fixup(psx/LIBGTE.C FIND "inline int fst_max(" REPLACE "static inline int fst_max(")
+    psycross_fixup(psx/LIBAPI.C FIND "#include \"psx/libapi.h\"" REPLACE "struct EXEC;\n#include \"psx/libapi.h\"")
+    psycross_fixup(psx/LIBGPU.C FIND "u_short LoadTPage(u_int* pix" REPLACE "u_short LoadTPage(u_long* pix")
+    psycross_fixup(gpu/PsyX_GPU.cpp
+        FIND    "OT_TAG prim_terminator = { -1, 0 }"
+        REPLACE "OT_TAG prim_terminator = { 0xFFFFFFu, 0 }")
+    psycross_fixup(PsyX_main.cpp FIND "_stricmp(s1, s2) strcasecmp(s1, s2)" REPLACE "_stricmp(s1, s2) SDL_strcasecmp(s1, s2)")
+    game_fixup(Game/PSX/SUPPORT.c FIND "va_arg(arg, char)" REPLACE "(char)va_arg(arg, int)")
+    game_fixup(Game/DEBUG.c FIND "int isdigit(char c)" REPLACE "#undef isdigit\nint isdigit(int c)")
+    game_fixup(Overlays/alukabss/alukabss.c FIND "long *temp; // not from debug symbols" REPLACE "int *temp;")
+    game_fixup(Overlays/cinemax/cinemax.c FIND "StSetRing((unsigned long*)buffer" REPLACE "StSetRing((u_int*)buffer")
+    game_fixup(Overlays/cinemax/cinemax.c FIND "StFreeRing((unsigned long*)buffer" REPLACE "StFreeRing((u_int*)buffer")
+    game_fixup(Overlays/cinemax/cinemax.c
+        FIND    "(unsigned long**)&buffer, (unsigned long**)&header"
+        REPLACE "(u_int**)&buffer, (u_int**)&header")
+endif()

@@ -4,7 +4,13 @@
  */
 #include <SDL.h>
 
+#ifdef _WIN32
 #include <io.h>
+#else
+#include "port/disc_image.h"
+
+void port_redirect_log(const char *path);
+#endif
 
 #include "PsyX/PsyX_public.h"
 #include "settings.h"
@@ -19,12 +25,14 @@ extern void port_hasm_init(void);
 extern void port_map_psx_memory(void);
 extern void port_gpu_init(void);
 extern void port_cd_set_image(const char *path);
-extern void port_install_crash_handler(void);
 extern void port_irq_init(void);
+#ifdef _WIN32
+extern void port_install_crash_handler(void);
+#endif
 extern void port_discord_init(void);
 extern void port_achievements_init(void);
 
-/* port/src/native/disc_folder_win32.c: the "disc" folder next to the exe */
+/* port/src/native: the "disc" folder next to the exe */
 extern void port_disc_folder(char *out, size_t size);
 extern int port_find_disc(char *out, size_t size);
 
@@ -90,6 +98,7 @@ int port_has_flag(const char *name)
     return 0;
 }
 
+#ifdef _WIN32
 /* PsyCross reads the raw MODE2/2352 image. Accepts the image itself, or a
  * .cue whose first FILE entry is resolved relative to the cue's folder. */
 static const char *resolve_disc_image(const char *path)
@@ -156,6 +165,7 @@ static const char *resolve_disc_image(const char *path)
 
     return (image[0] != '\0') ? image : path;
 }
+#endif
 
 /* Logging: everything the game and the port print also goes to
  * rewraithed.log next to the exe. */
@@ -172,11 +182,15 @@ static void port_start_logging(void)
         SDL_strlcpy(dot, ".log", sizeof(path) - (dot - path));
     }
 
+#ifdef _WIN32
     /* emptied, then appended to: Psy-X writes to it too (fixup) */
     if ((freopen(path, "w", stdout) != NULL) && (freopen(path, "a", stdout) != NULL))
     {
         _dup2(_fileno(stdout), _fileno(stderr));
     }
+#else
+    port_redirect_log(path);
+#endif
 }
 
 /* Keyboard bindings from the settings (SDL scancode names). */
@@ -236,6 +250,12 @@ int main(int argc, char **argv)
 {
     static char found_disc[1024];
     const char *cue;
+
+#ifndef _WIN32
+    /* Reserve PSX addresses before SDL loads video drivers for the desktop defaults. */
+    port_map_psx_memory();
+    SDL_SetMainReady();
+#endif
 
     port_argc = argc;
     port_argv = argv;
@@ -313,12 +333,28 @@ int main(int argc, char **argv)
         port_start_logging();
     }
 
+#ifdef _WIN32
     port_map_psx_memory();
 
     SDL_SetMainReady();
+#endif
 
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
+
+#ifdef __linux__
+    if (port_settings.logging || port_has_flag("-log"))
+    {
+        fprintf(stderr, "[rewraithed] " REWRAITHED_VERSION_TEXT " | Linux i686 | %s | %s | SDL %d.%d.%d\n",
+                PORT_RETAIL ? "Retail" : "July 14",
+#ifdef _DEBUG
+                "Debug",
+#else
+                "Release",
+#endif
+                SDL_MAJOR_VERSION, SDL_MINOR_VERSION, SDL_PATCHLEVEL);
+    }
+#endif
 
 #ifdef _MSC_VER
     /* assertions go to stderr instead of a modal dialog */
@@ -354,10 +390,24 @@ int main(int argc, char **argv)
         return 1;
     }
 
+#ifdef _WIN32
     cue = resolve_disc_image(cue);
+#else
+    cue = port_resolve_disc_image(cue);
+    if (cue == NULL)
+    {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Rewraithed",
+                                 "Invalid cue sheet. Check the quoted FILE entry and image path.", NULL);
+        return 1;
+    }
+#endif
 
     {
+#ifdef _WIN32
         FILE *probe = fopen(cue, "rb");
+#else
+        FILE *probe = port_open_disc_image(cue);
+#endif
 
         if (probe == NULL)
         {
@@ -438,8 +488,10 @@ int main(int argc, char **argv)
      * (VSync waits and counts, and the CD drive's real-time position). */
     SetVideoMode(MODE_NTSC);
 
+#ifdef _WIN32
     /* after PsyX_Initialise, which installs its own (dialog-only) handler */
     port_install_crash_handler();
+#endif
 
     port_irq_init();
     port_hasm_init();

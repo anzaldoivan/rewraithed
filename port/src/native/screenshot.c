@@ -7,7 +7,12 @@
  * needs no library and every viewer reads.
  */
 #define WIN32_LEAN_AND_MEAN
+#ifdef _WIN32
 #include <windows.h>
+#else
+#define PORT_CONTENT_IMPLEMENTATION
+#include "content_linux.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -142,7 +147,11 @@ static int write_png(const char *path, const unsigned char *rgba, int w, int h)
     put32(z + zp, (b << 16) | a);
     zp += 4;
 
+#ifdef _WIN32
     f = fopen(path, "wb");
+#else
+    f = port_content_open(path, "wb");
+#endif
 
     if (f == NULL)
     {
@@ -189,13 +198,21 @@ void port_save_screenshot(const unsigned char *rgba, int w, int h)
 
     port_exe_folder(folder, sizeof(folder));
     strncat(folder, "\\screenshots", sizeof(folder) - strlen(folder) - 1);
+#ifdef _WIN32
     CreateDirectoryA(folder, NULL);
+#else
+    port_mkdir(folder);
+#endif
 
     strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H-%M-%S", t);
     snprintf(path, sizeof(path), "%s\\rewraithed_%s.png", folder, stamp);
 
     /* several in the same second */
+#ifdef _WIN32
     for (n = 2; (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES) && (n < 1000); n++)
+#else
+    for (n = 2; (port_attributes(path) != INVALID_FILE_ATTRIBUTES) && (n < 1000); n++)
+#endif
     {
         snprintf(path, sizeof(path), "%s\\rewraithed_%s_%d.png", folder, stamp, n);
     }

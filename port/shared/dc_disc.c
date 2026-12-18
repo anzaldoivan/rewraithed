@@ -9,7 +9,11 @@
  * TEXTURES.VQ is read by offset. (tools/dc_import.py does the same.)
  */
 #define WIN32_LEAN_AND_MEAN
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include "content_linux.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -228,7 +232,11 @@ static int read_sector(DcDisc *disc, long lba, unsigned char *out)
 
         if ((lba >= t->lba) && (lba < t->lba + t->count))
         {
+#ifdef _WIN32
             long pos = (lba - t->lba) * (long)t->size + ((t->size == 2352) ? 16 : 0);
+#else
+            long long pos = (lba - t->lba) * (long long)t->size + ((t->size == 2352) ? 16 : 0);
+#endif
 
             if (t->file == NULL)
             {
@@ -240,7 +248,11 @@ static int read_sector(DcDisc *disc, long lba, unsigned char *out)
                 }
             }
 
+#ifdef _WIN32
             if ((fseek(t->file, pos, SEEK_SET) != 0) || (fread(out, 1, SECTOR, t->file) != SECTOR))
+#else
+            if ((_fseeki64(t->file, pos, SEEK_SET) != 0) || (fread(out, 1, SECTOR, t->file) != SECTOR))
+#endif
             {
                 return 0;
             }
@@ -331,7 +343,12 @@ static int find_root_file(DcDisc *disc, const char *name, long *lba, long *size)
             continue;
         }
 
+#ifdef _WIN32
         if ((pos + n <= rootSize) && (dir[pos + 32] >= len) && (_strnicmp((char *)&dir[pos + 33], name, len) == 0) &&
+#else
+        if ((n >= 34) && (pos + n <= rootSize) && (dir[pos + 32] <= n - 33) && (dir[pos + 32] >= len) &&
+            (_strnicmp((char *)&dir[pos + 33], name, len) == 0) &&
+#endif
             ((dir[pos + 32] == len) || (dir[pos + 33 + len] == ';')))
         {
             *lba = (long)le32(&dir[pos + 2]);
@@ -442,7 +459,11 @@ unsigned char *dc_disc_read_bigfile(DcDisc *disc, unsigned long hash, long *size
             long offset = (long)le32(e + 8);
             unsigned char *data;
 
+#ifdef _WIN32
             if ((length <= 0) || (offset < 0) || (offset + length > disc->bigSize))
+#else
+            if ((length <= 0) || (offset < 0) || ((long long)offset + length > disc->bigSize))
+#endif
             {
                 return NULL;
             }
