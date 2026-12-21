@@ -55,6 +55,9 @@ if(TARGET rewraithed-jly14)
         game_regression(melchiah_${variant} ${game_target} native/melchiah.c "skinbos;MONAPI;MATH3D;STATE")
         game_regression(rng_${variant} ${game_target} native/rng_contract.c "skinbos"
             native/rng_contract_peer.c native/rng_contract_host.c)
+        game_regression(spirit_glyph_${variant} ${game_target}
+            "${PORT_DIR}/tests/glyphs/spirit_glyph.c" "uncut_spirit;GLYPH;FX;MONLIB;MONSTER;HUMAN;SOUL;ANIMG2;ANMG2ILF;MATH3D;STATE;POOLMMG2")
+        target_link_options(test_spirit_glyph_${variant} PRIVATE -Wl,--wrap=_FX_BuildSplinters)
         game_regression(arithmetic_${variant} ${game_target} native/arithmetic.c "SOUL"
             "${LINUX_DIR}/src/startup.c")
         game_regression(audio_sequencer_${variant} ${game_target} native/audio_arithmetic.c

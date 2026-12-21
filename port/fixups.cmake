@@ -709,7 +709,7 @@ game_fixup(Game/RAZIEL/RAZIEL.c
 # glyph menu: the menu's size and turn, the glyph's bit, cost and message.
 game_fixup(Game/GLYPH.c
     FIND    "static short fx_going = 0;\n"
-    REPLACE "static short fx_going = 0;\n\nint port_uncut_glyphs(void);\nint port_uncut_glyph_step(void);\nlong port_uncut_spirit_ability(void);\nint port_uncut_spirit_cost(void);\n")
+    REPLACE "static short fx_going = 0;\n\n#include \"uncut_spirit.h\"\n\nint port_uncut_glyphs(void);\nint port_uncut_glyph_step(void);\nlong port_uncut_spirit_ability(void);\nint port_uncut_spirit_cost(void);\n")
 
 game_fixup(Game/GLYPH.c
     FIND    "    abilities = INSTANCE_Query(gameTrackerX.playerInstance, queryRazielAbilities) | debugRazielFlags3;\n\n    return (1 << (glyph + 17)) & abilities;\n"
@@ -760,11 +760,58 @@ game_fixup(Game/GLYPH.c
 
 game_fixup(Game/GLYPH.c
     FIND    "    case 7:\n        break;\n    }\n\n    if (fx_going != 0)\n    {\n"
-    REPLACE "    case 7:\n        break;\n    case 8:\n        blast_range = 10752;\n\n        fx_blastring = FX_DoBlastRing(NULL, (SVector *)&instance->position, &mat, -1, 10752, 0, 7168, 80, 160, -1048576, 12288, 0, 512, 1024, 0xFF00, 0, 0, -99, 0);\n\n        if (fx_blastring != NULL)\n        {\n            fx_going = 8;\n        }\n\n        break;\n    }\n\n    if ((fx_going != 0) && (glyphnum != 8))\n    {\n")
+    REPLACE "    case 7:\n        break;\n    case 8:\n    {\n        Position position = gameTrackerX.playerInstance->position;\n        SVector center = {position.x, position.y, position.z, 0};\n\n        blast_range = PORT_SPIRIT_RADIUS;\n        fx_blastring = FX_DoBlastRing(NULL, &center, &mat, -1, PORT_SPIRIT_RADIUS, PORT_SPIRIT_RADIUS, 7168, 80, 160, 0, 0, 0, 512, 1024, 0xFF00, 0, 0, -99, 0);\n\n        if (fx_blastring != NULL)\n        {\n            port_uncut_spirit_begin();\n            fx_going = 8;\n            fx_radius_old = fx_blastring->radius + 4096;\n        }\n\n        break;\n    }\n    }\n\n    if ((fx_going != 0) && (glyphnum != 8))\n    {\n")
+
+# The world-space effect has its own center and uses the cast animation for
+# its radius. Other glyphs still use the fixed-rate FX clock.
+game_fixup(Game/GLYPH.c
+    FIND    "    color_change_radius = glyphtunedata->glyph_range[glyphnum - 1];"
+    REPLACE "    color_change_radius = (glyphnum == 8) ? 0 : glyphtunedata->glyph_range[glyphnum - 1];")
 
 game_fixup(Game/GLYPH.c
-    FIND    "        if (fx_blastring->radius > blast_range)\n"
-    REPLACE "        if ((fx_going == 8) ? ((fx_blastring->radius < 0) || (fx_blastring->vel >= 0)) : (fx_blastring->radius > blast_range))\n")
+    FIND    "    range = blast_range >> 12;"
+    REPLACE "    Position center = sender->position;\n    if (glyphnum == 8)\n    {\n        center.x = fx_blastring->position.x;\n        center.y = fx_blastring->position.y;\n        center.z = fx_blastring->position.z;\n    }\n\n    range = blast_range >> 12;")
+
+foreach(axis IN ITEMS x y z)
+    game_fixup(Game/GLYPH.c
+        FIND    " - sender->position.${axis}"
+        REPLACE " - center.${axis}")
+endforeach()
+game_fixup(Game/GLYPH.c
+    FIND    "? sender->position.z - instance->matrix->t[2]"
+    REPLACE "? center.z - instance->matrix->t[2]")
+
+game_fixup(Game/GLYPH.c
+    FIND    "                INSTANCE_Post(instance, Message, 0);"
+    REPLACE "                INSTANCE_Post(instance, Message, (glyphnum == 8) ? port_uncut_spirit_cast_id() : 0);")
+
+game_fixup(Game/GLYPH.c
+    FIND    "        Glyph_Broadcast(instance, fx_going);"
+    REPLACE [=[        if (fx_going == 8)
+        {
+            int radius = port_uncut_spirit_radius();
+            if (radius < 0)
+            {
+                Glyph_EndFX();
+                return;
+            }
+            if (gameTrackerX.timeMult == 0)
+            {
+                return;
+            }
+            fx_blastring->radius = radius;
+        }
+
+        Glyph_Broadcast(instance, fx_going);]=])
+
+game_fixup(Game/GLYPH.c
+    FIND    "        if (fx_blastring->radius > blast_range)"
+    REPLACE "        if ((fx_going == 8) ? (fx_blastring->radius == 0) : (fx_blastring->radius > blast_range))")
+
+# A world-space ring has no owning instance to fade during a plane shift.
+game_fixup(Game/FX.c
+    FIND    "    if (gameTrackerX.gameData.asmData.MorphTime != 1000)\n    {\n        unsigned long *colorPtr;"
+    REPLACE "    if (blast->instance != NULL && gameTrackerX.gameData.asmData.MorphTime != 1000)\n    {\n        unsigned long *colorPtr;")
 
 # Its icon: the sheet's eighth cell, in April's Spirit Glyph colours.
 game_fixup(Game/FX.c
@@ -791,10 +838,65 @@ if(GAME_VERSION STREQUAL "RETAIL")
         REPLACE "        {\n            extern long port_uncut_spirit_ability(void);\n\n            ability = ((Raziel.Abilities | debugRazielFlags3) & 0x1FC0000) | port_uncut_spirit_ability();\n        }\n")
 endif()
 
-# The ring kills the monsters and humans it reaches.
+# Cast exit invalidates queued hits and releases any unfinished transfer.
+game_fixup(Game/RAZIEL/RAZIEL.c
+    FIND    "        case 0x100004:\n            if (CurrentSection == 0)\n            {\n                razReaverOn();\n\n                if (GlyphIsGlyphOpen"
+    REPLACE "        case 0x100004:\n            if (CurrentSection == 0)\n            {\n                extern void port_uncut_spirit_end(void);\n\n                port_uncut_spirit_end();\n                razReaverOn();\n\n                if (GlyphIsGlyphOpen")
+
+# Keep the monster's own queue and death handlers, and the normal soul state
+# outside the Spirit-specific flight. The cast serial is a value, not a
+# pointer into the engine's temporary message-data buffer.
 game_fixup(Game/MONSTER/MONMSG.c
-    FIND    "    case 0x80002:\n        if (instance->petrifyValue == 0)\n"
-    REPLACE "    case 0x80008:\n    {\n        extern void port_uncut_spirit_hit(Instance *instance);\n\n        port_uncut_spirit_hit(instance);\n        break;\n    }\n    case 0x80002:\n        if (instance->petrifyValue == 0)\n")
+    FIND    "    case 0x80002:\n        if (instance->petrifyValue == 0)"
+    REPLACE "    case 0x80008:\n    {\n        extern void port_uncut_spirit_hit(Instance *instance, long cast_id);\n\n        port_uncut_spirit_hit(instance, message->Data);\n        break;\n    }\n    case 0x80002:\n        if (instance->petrifyValue == 0)")
+
+game_fixup(Game/MONSTER/SOUL.c
+    FIND    "    sucker = NULL;\n    collidedWith = NULL;"
+    REPLACE [=[    extern int port_uncut_spirit_soul(Instance *instance);
+
+    if (port_uncut_spirit_soul(instance))
+    {
+        return;
+    }
+
+    sucker = NULL;
+    collidedWith = NULL;]=])
+
+game_fixup(Game/MONSTER/MONSTER.c
+    FIND    "        mv->damageTimer = MON_GetTime(instance);\n    }\n}\n\nvoid MON_Dead("
+    REPLACE [=[        mv->damageTimer = MON_GetTime(instance);
+    }
+
+    {
+        extern void port_uncut_spirit_body_cleanup(Instance *instance);
+        port_uncut_spirit_body_cleanup(instance);
+    }
+}
+
+void MON_Dead(]=])
+
+# The normal load path gives a body saved in GeneralDeath a new soul. Keep a
+# previously collected entitlement spent, and finish corpse cleanup on update.
+game_fixup(Game/MONSTER/MONLIB.c
+    FIND    "    case 16:\n        instance->flags2 &= ~0x40;\n\n        mv->soulID = ~0x80000000;"
+    REPLACE [=[    case 16:
+        instance->flags2 &= ~0x40;
+
+        {
+            extern int port_uncut_spirit_body_collected(Instance *instance);
+            if (!port_uncut_spirit_body_collected(instance))
+            {
+                mv->soulID = ~0x80000000;
+            }
+            else
+            {
+                mv->mvFlags |= 0x200;
+            }
+        }]=])
+
+game_fixup(Game/MONSTER/MONSTER.c
+    FIND    "    reanimate = 0;\n    \n    if (mv->soulID != 0)"
+    REPLACE "    reanimate = 0;\n\n    {\n        extern void port_uncut_spirit_body_cleanup(Instance *instance);\n        port_uncut_spirit_body_cleanup(instance);\n    }\n    \n    if (mv->soulID != 0)")
 
 # -uncut: the debug menu's Cut Content page (port/src/uncut_content.c). A
 # spare line after the main debug menu's end; with -uncut it becomes the
