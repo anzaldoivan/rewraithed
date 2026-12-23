@@ -69,6 +69,7 @@ if(TARGET rewraithed-jly14)
         "${LINUX_DIR}/src/psx_rng.c"
         "${LINUX_DIR}/src/startup.c"
         "${PORT_DIR}/shared/lost_levels.c"
+        "${PORT_DIR}/shared/proto_disc.c"
         PROPERTIES COMPILE_DEFINITIONS "PORT_NATIVE;_GNU_SOURCE"
     )
     set_source_files_properties(native/rng_contract_host.c PROPERTIES COMPILE_DEFINITIONS PORT_NATIVE)   # libc's rand
@@ -93,6 +94,11 @@ if(TARGET rewraithed-jly14)
         "uncut_spirit_cast;uncut_forges;uncut_script;LOAD3D;RESOLVE;ANIMG2;ANMG2ILF;POOLMMG2")
     game_regression(monster_clip builders/monster_clip.c
         "uncut_monster_clip;uncut_spirit_cast;uncut_forges;LOAD3D;RESOLVE;MONLIB")
+
+    # all builders with the player's own files (REWRAITHED_TEST_FILES), or skipped
+    game_regression(disc disc/disc.c
+        "uncut_kain2;uncut_lair_retreat;uncut_lost_music;uncut_monster_clip;uncut_morlock_caves;uncut_morlock_water;uncut_oracle_route;uncut_routes;uncut_smokestack;uncut_spirit_cast;uncut_turel_scene;uncut_turel_water;${room_modules};proto_convert;proto_disc;LOAD3D;RESOLVE")
+    set_tests_properties(disc_retail disc_jly14 PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 
     # code that runs in play
     game_regression(turel_boss game/turel_boss.c "uncut_turel;MONAPI;MONTABLE;REAVER;MATH3D;STATE;ANIMG2;POOLMMG2"
