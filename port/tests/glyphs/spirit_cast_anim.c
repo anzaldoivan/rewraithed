@@ -154,6 +154,11 @@ static long keylist(Image *im, int s0, int keys, int timePerKey, long fx, const 
     return at;
 }
 
+static int by_place(const void *a, const void *b)
+{
+    return (*(const long *)a > *(const long *)b) - (*(const long *)a < *(const long *)b);
+}
+
 /* An object: numModels 1, numAnims, its model's segments, the cast keylist
  * (with `cast` events), and other keylists before and after it. */
 static void make_image(Image *im, int anims, int castID, int segments, int s0, int keys, int timePerKey,
@@ -184,6 +189,7 @@ static void make_image(Image *im, int anims, int castID, int segments, int s0, i
     put16(im->body + object + 0x0A, (unsigned int)anims);
     pointer(im, object + 0x0C, models);
     pointer(im, object + 0x10, list);
+    qsort(im->relocs, (size_t)im->count, sizeof(im->relocs[0]), by_place);      /* as in the discs' files */
 }
 
 /* the Sound Glyph's keylist 179: blast rings (15), rumble (20), lightning
@@ -539,6 +545,12 @@ static void no_trigger(void)
     april.body[get32(april.body + april.keylist + 0x10) + 2 * 8 + 4] = 9;
 }
 
+/* the events' place is outside the file */
+static void events_outside(void)
+{
+    put32(april.body + april.keylist + 0x10, 0x80000000UL);
+}
+
 static void bad_table(void)
 {
     disc.relocs[3] = disc.size + 64;
@@ -556,6 +568,7 @@ int main(void)
     check_refusal("a pointer into April's keylist 117", pointer_into_keylist, "the cast keylist is not as expected");
     check_refusal("a pointer inside April's keylist 117", pointer_in_keylist, "the cast keylist is not as expected");
     check_refusal("no ring trigger in keylist 117", no_trigger, "the cast keylist has no ring trigger");
+    check_refusal("the events are outside April's file", events_outside, "the cast keylist has no ring trigger");
     check_refusal("a relocation outside the disc's raziel.drm", bad_table, "the disc's raziel.drm is not as expected");
     free(added.data);
     return 0;

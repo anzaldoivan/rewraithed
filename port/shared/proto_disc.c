@@ -674,9 +674,56 @@ static int is_april_disc(const char *image, void *ctx)
     return (size == 8228) && is_april_glyph_object(image);
 }
 
+static int has_file_of_size(ProtoBigFile *bf, const char *path, long expected)
+{
+    long size = 0;
+    unsigned char *data = proto_bigfile_read(bf, path, &size);
+
+    free(data);
+
+    return (data != NULL) && (size == expected);
+}
+
+/* The two rooms between the Human Citadel and the Undercity, which the later
+ * builds lack. The sizes tell this build from January's. */
+static int is_february_disc(const char *image, void *ctx)
+{
+    ProtoBigFile *bf = proto_bigfile_open(image);
+    int february;
+
+    (void)ctx;
+
+    if (bf == NULL)
+    {
+        return 0;
+    }
+
+    february = proto_bigfile_early(bf) &&
+        has_file_of_size(bf, "\\kain2\\area\\city\\bin\\city12.drm", 24332) &&
+        has_file_of_size(bf, "\\kain2\\area\\city\\bin\\city16.drm", 25224);
+    proto_bigfile_close(bf);
+
+    return february;
+}
+
+static const struct
+{
+    const char *name;
+    int (*check)(const char *image, void *ctx);
+} discs[PROTO_DISC_COUNT] =
+{
+    { "February 4, 1999", is_february_disc },
+    { "April 14, 1999", is_april_disc },
+};
+
+const char *proto_disc_name(ProtoDisc disc)
+{
+    return discs[disc].name;
+}
+
 /* in the proto folder, or one of its folders (Load Earlier Areas puts each
  * prototype in a folder named by its date) */
-int proto_disc_locate(char *image, size_t imageSize, char *problem, size_t problemSize)
+int proto_disc_locate(ProtoDisc disc, char *image, size_t imageSize, char *problem, size_t problemSize)
 {
     char folder[MAX_PATH];
     char pattern[MAX_PATH];
@@ -686,7 +733,7 @@ int proto_disc_locate(char *image, size_t imageSize, char *problem, size_t probl
 
     proto_disc_folder(folder, sizeof(folder));
 
-    if (each_image(folder, is_april_disc, NULL, image, imageSize, &sawImage))
+    if (each_image(folder, discs[disc].check, NULL, image, imageSize, &sawImage))
     {
         return 1;
     }
@@ -707,7 +754,7 @@ int proto_disc_locate(char *image, size_t imageSize, char *problem, size_t probl
 
             snprintf(sub, sizeof(sub), "%s\\%s", folder, found.cFileName);
 
-            if (each_image(sub, is_april_disc, NULL, image, imageSize, &sawImage))
+            if (each_image(sub, discs[disc].check, NULL, image, imageSize, &sawImage))
             {
                 FindClose(h);
                 return 1;
@@ -721,7 +768,7 @@ int proto_disc_locate(char *image, size_t imageSize, char *problem, size_t probl
     {
         if (sawImage)
         {
-            snprintf(problem, problemSize, "None of the disc images in %s is the April 14, 1999 prototype.", folder);
+            snprintf(problem, problemSize, "None of the disc images in %s is the %s prototype.", folder, discs[disc].name);
         }
         else
         {

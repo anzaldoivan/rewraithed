@@ -269,13 +269,6 @@ int lost_levels_ready(void)
     return lost_levels_version() == INDEX_VERSION;
 }
 
-int lost_levels_outdated(void)
-{
-    int version = lost_levels_version();
-
-    return (version != 0) && (version != INDEX_VERSION);
-}
-
 static int has_file(const char *folder, const char *name)
 {
     char path[MAX_PATH];

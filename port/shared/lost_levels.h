@@ -41,13 +41,9 @@ const LostLevel *lost_level_by_unit(const char *unit);
 /* "<exe folder>\lost" */
 void lost_levels_folder(char *out, size_t size);
 
-/* 1 if the Lost Levels are converted already */
+/* 1 if the Lost Levels are converted already, by this version of the
+ * conversion. -uncut requires it (port/src/pc_main.c). */
 int lost_levels_ready(void);
-
-/* converted, but by an older version of the conversion: Load Lost Levels
- * would convert them again (the launcher offers to before -uncut, whose
- * content partly comes from them) */
-int lost_levels_outdated(void);
 
 /* The Remaster's folder with TEXTURES.BIG ("...\Soul Reaver I-II\1"), from
  * Steam's libraries. 0 if it isn't installed. */

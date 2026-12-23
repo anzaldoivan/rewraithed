@@ -12,22 +12,14 @@
  */
 #include <string.h>
 
+#include "uncut_link.h"
 #include "uncut_turel_water.h"
 
-/* Terrain, BSPTree, BSPLeaf, TFace, TVertex and TextureFT3 fields */
-#define T_VERTICES      0x1C
-#define T_TEXTURES      0x34
-#define T_TREES         0x44    /* the count, then the list */
-#define TREE_SIZE       0x24
-#define TREE_LEAVES     0x04    /* the first, then the end */
-#define TREE_ID         0x1A
-#define LEAF_SIZE       0x30
+/* BSPLeaf, TFace, TVertex and TextureFT3 fields */
 #define LEAF_FACES      0x08
 #define LEAF_COUNT      0x0C
-#define FACE_SIZE       0x0C
 #define FACE_SORT       0x07
 #define FACE_TEXTURE    0x0A
-#define VERTEX_SIZE     0x0C
 #define VERTEX_COLOR    0x08    /* r, g, b, then the code of the draw command */
 #define TEXTURE_PAGE    0x06
 
@@ -40,28 +32,13 @@
 #define CHUTE_LIGHT     50
 #define CHUTE_SORT      (-30)   /* as the retail waterfalls (-25 to -40) */
 
-static long tree_of(Drm *d, int id)
-{
-    long t = g32(d, 0), count = g32(d, t + T_TREES), trees = ptr(d, t + T_TREES + 4), i;
-
-    for (i = 0; (i < count) && (trees != 0) && !d->bad; i++)
-    {
-        if (g16(d, trees + i * TREE_SIZE + TREE_ID) == id)
-        {
-            return trees + i * TREE_SIZE;
-        }
-    }
-
-    return 0;
-}
-
 /* The faces of the group `id`: the chute's faces turn clear, and a group of
  * rock gets light where it has none. Their count, or 0. */
 static int light_group(Drm *d, int id, int isChute)
 {
     static const unsigned char rock[3] = { 72, 78, 72 };    /* the ceiling around them */
-    long t = g32(d, 0), vertices = ptr(d, t + T_VERTICES), textures = ptr(d, t + T_TEXTURES), tree = tree_of(d, id);
-    long leaf = (tree != 0) ? ptr(d, tree + TREE_LEAVES) : 0, end = (tree != 0) ? ptr(d, tree + TREE_LEAVES + 4) : 0;
+    long vertices = ptr(d, T(d) + T_VERTICES), textures = ptr(d, T(d) + T_TEXSTART), tree = find_tree(d, id);
+    long leaf = (tree != 0) ? ptr(d, tree + 4) : 0, end = (tree != 0) ? ptr(d, tree + 8) : 0;
     int faces = 0, i, k, c;
 
     if ((vertices == 0) || (textures == 0) || (leaf == 0) || (end > d->size))

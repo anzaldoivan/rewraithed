@@ -25,11 +25,6 @@
 #define SHAFT           "lair33"
 #define LEDGE           "retreat6"
 
-#define TREE_SIZE       0x24
-#define LEAF_SIZE       0x30
-#define L_EVENTS        0xDC    /* Level.PuzzleInstances */
-#define L_MUSIC         0xF4    /* Level.dynamicMusicName */
-
 enum { LAIR2, LAIR33, RETREAT6, RETREAT7, RETREAT8, TREAT10, ROOMS };
 
 #define LEVELS          (RETREAT7 + 1)      /* the rooms whose level changes */
@@ -137,13 +132,13 @@ static int add_ride(Drm *d, long ev, Drm *cathy15, int action, const int *index)
     const short black[] = { TIMER(15) };
     const short fog[] =
     {
-        OBJ(index[LEDGE_ROOM]), ATTR(ATTR_FOGFAR), NUM(11000), SET,
+        TIMER(15), OBJ(index[LEDGE_ROOM]), ATTR(ATTR_FOGFAR), NUM(11000), SET,
         OBJ(index[LEDGE_ROOM]), ATTR(ATTR_FOGNEAR), NUM(8671), SET
     };
     /* cathy15's ledge is in the same room. Here he goes through the doorway:
      * MOVETOPOS crosses a portal, SETPOSITION does not. In the air he hangs
      * still, but over the ledge he falls. So he crosses last. */
-    const short lands[] = { PUT_AT(index[LEDGE_MARKER]) };
+    const short lands[] = { PUT_AT(index[LEDGE_MARKER]) }, wait[] = { GAME, ATTR(ATTR_TIMER) };
     const short door[] =
     {
         PUT_AT(index[DOOR_MARKER]),
@@ -153,23 +148,12 @@ static int add_ride(Drm *d, long ev, Drm *cathy15, int action, const int *index)
         PUT_AT(index[LEDGE_MARKER]),
         TIMER(2)        /* in the tick of STARTCONTROL the place is lost */
     };
-    int n = 0, m = 0, at, added;
-    short *condition = disc_words(cathy15, 1, E_CONDITIONS, action, shaft_parts, COUNT(shaft_parts), index, &m);
-    short *w = disc_words(cathy15, 1, E_ACTIONS, action, shaft_parts, COUNT(shaft_parts), index, &n);
-
-    if ((w != NULL) && (action == RIDE_UP))
+    const Edit up[] =
     {
-        at = statement_end(w, n, find_statement(w, n, 0, black, COUNT(black)));
-        n = replace_words(w, n, at, at, fog, COUNT(fog));
-        at = find_statement(w, n, 0, lands, COUNT(lands));      /* and the wait after it */
-        n = replace_words(w, n, at, statement_end(w, n, statement_end(w, n, at)), door, COUNT(door));
-    }
+        { black, COUNT(black), NULL, 0, fog, COUNT(fog) }, { lands, COUNT(lands), NULL, 0, door, COUNT(door) }, { wait, COUNT(wait), NULL, 0, NULL, 0 }
+    };
 
-    added = (condition != NULL) && add_scene(d, ev, condition, m, w, n);
-    free(condition);
-    free(w);
-
-    return added;
+    return add_disc_scene(d, ev, cathy15, 1, action, shaft_parts, COUNT(shaft_parts), index, up, (action == RIDE_UP) ? COUNT(up) : 0);
 }
 
 /* --- the scenes: into the rooms --- */
@@ -181,12 +165,6 @@ static void add_intros(Drm *d, int ledge)
     int first = g32(d, T(d) + 0x08), inside = COUNT(markers) - 2, i, k;
     long it = grow_intros(d, ledge ? 2 : COUNT(paths) + inside);
 
-    /* lair33 has no list yet: the pointers of the level and its terrain */
-    p32(d, 0x78, g32(d, T(d) + 0x08));
-    p32(d, 0x7C, it);
-    p32(d, T(d) + 0x0C, it);
-    add_reloc(d, 0x7C);
-    add_reloc(d, T(d) + 0x0C);
     it += first * INTRO_SIZE;
 
     for (i = 0; !ledge && (i < COUNT(paths)); i++, it += INTRO_SIZE)
@@ -253,56 +231,22 @@ static void put_square(Drm *d, long f, long v, int i, int normal, int signal)
     }
 }
 
-/* the leaf's box (low x, y, z, high x, y, z) and its sphere, in both realms */
-static void put_bounds(Drm *d, long leaf, const int box[6])
+/* The faces of the unit's signals must end the list, and the scripts' group
+ * numbers must be free. */
+static int planes_fit(Drm *d)
 {
-    int middle[3], r = 0, i, k;
-    double square = 0;
-
-    for (k = 0; k < 3; k++)
-    {
-        middle[k] = (box[k] + box[3 + k]) / 2;
-        square += (double)(box[3 + k] - middle[k] + 1) * (box[3 + k] - middle[k] + 1);
-    }
-
-    while ((double)r * r < square)
-    {
-        r++;
-    }
-
-    for (i = 0; i < 2; i++)
-    {
-        for (k = 0; k < 6; k++)
-        {
-            p16(d, leaf + 0x10 + i * 0x0C + k * 2, box[k]);
-        }
-
-        for (k = 0; k < 4; k++)
-        {
-            p16(d, leaf + i * 0x28 + k * 2, (k < 3) ? middle[k] : r);
-        }
-    }
-}
-
-/* The leaf of the unit's signals, or 0 for a unit that is not as expected. Its
- * faces must end the list, and the scripts' group numbers must be free. */
-static long signal_leaf(Drm *d)
-{
-    long tree = ptr(d, T(d) + T_TREES), leaf = 0, end = ptr(d, T(d) + T_FACES) + g32(d, T(d) + T_NUMFACES) * FACE_SIZE, i;
+    long tree = ptr(d, T(d) + T_TREES), leaf = signal_leaf(d), i;
 
     for (i = 0; i < g32(d, T(d) + T_NUMTREES); i++, tree += TREE_SIZE)
     {
-        if (g16(d, tree + 0x1A) == -1)
-        {
-            leaf = ptr(d, tree);
-        }
-        else if (g16(d, tree + 0x1A) != 0)
+        if (g16(d, tree + 0x1A) > 0)
         {
             return 0;
         }
     }
 
-    return ((leaf != 0) && (g16(d, leaf + 0xE) & 2) && (ptr(d, leaf + 8) + g16(d, leaf + 0xC) * FACE_SIZE == end)) ? leaf : 0;
+    return (leaf != 0) &&
+        (ptr(d, leaf + 8) + g16(d, leaf + 0xC) * FACE_SIZE == ptr(d, T(d) + T_FACES) + g32(d, T(d) + T_NUMFACES) * FACE_SIZE);
 }
 
 /* The two triggers join the leaf of the unit's signals. Each floor is a new
@@ -310,37 +254,23 @@ static long signal_leaf(Drm *d)
 static int add_planes(Drm *d)
 {
     long nv = g32(d, T(d) + T_NUMVERTICES), nf = g32(d, T(d) + T_NUMFACES), trees = g32(d, T(d) + T_NUMTREES);
-    long bottom, leaf, tree;
+    long bottom = signal_face(d, SIGNAL_BOTTOM), leaf;
     int signal[PLANES], normal, box[6], i, k;
+
+    if ((bottom == 0) || !planes_fit(d))
+    {
+        return 0;
+    }
+
+    normal = g16(d, bottom + 8);
 
     for (i = 0; i < PLANES; i++)
     {
         signal[i] = (i < 2) ? add_signal(d, (i == 0) ? SIGNAL_UP : SIGNAL_DOWN, 0) : 0xFFFF;
     }
 
-    insert(d, ptr(d, T(d) + T_VERTICES) + nv * VERTEX_SIZE, 4 * PLANES * VERTEX_SIZE);
-    insert(d, ptr(d, T(d) + T_FACES) + nf * FACE_SIZE, 2 * PLANES * FACE_SIZE);
-    insert(d, ptr(d, T(d) + T_TREES) + trees * TREE_SIZE, FLOORS * TREE_SIZE);
-
-    if (ptr(d, T(d) + T_MORPHCOLOR) != 0)
-    {
-        move_to_end(d, T(d) + T_MORPHCOLOR, nv * 2, (nv + 4 * PLANES) * 2);
-    }
-
-    if (ptr(d, T(d) + T_MORPHNORMALS) != 0)
-    {
-        move_to_end(d, T(d) + T_MORPHNORMALS, nf * 2, (nf + 2 * PLANES) * 2);
-    }
-
-    if (((bottom = signal_face(d, SIGNAL_BOTTOM)) == 0) || ((leaf = signal_leaf(d)) == 0))
-    {
-        return 0;
-    }
-
-    normal = g16(d, bottom + 8);
-    p32(d, T(d) + T_NUMVERTICES, nv + 4 * PLANES);
-    p32(d, T(d) + T_NUMFACES, nf + 2 * PLANES);
-    p32(d, T(d) + T_NUMTREES, trees + FLOORS);
+    grow_terrain(d, 4 * PLANES, 2 * PLANES, FLOORS);
+    leaf = signal_leaf(d);
 
     for (k = 0; k < 6; k++)
     {
@@ -348,7 +278,6 @@ static int add_planes(Drm *d)
     }
 
     p16(d, leaf + 0xC, g16(d, leaf + 0xC) + 4);
-    tree = ptr(d, T(d) + T_TREES) + trees * TREE_SIZE;
 
     for (i = 0; i < PLANES; i++)
     {
@@ -358,33 +287,21 @@ static int add_planes(Drm *d)
         /* he comes to the lower trigger from below */
         put_square(d, nf + 2 * i, nv + 4 * i, i, (i == 0) ? -normal : normal, signal[i]);
 
-        if (i >= 2)
-        {
-            leaf = append(d, LEAF_SIZE);
-            p32(d, leaf + 8, ptr(d, T(d) + T_FACES) + (nf + 2 * i) * FACE_SIZE);
-            add_reloc(d, leaf + 8);
-            p16(d, leaf + 0xC, 2);
-            p16(d, leaf + 0xE, 2);
-
-            for (k = 0; k < 3; k++)
-            {
-                p32(d, tree + k * 4, leaf + ((k == 2) ? LEAF_SIZE : 0));
-                add_reloc(d, tree + k * 4);
-            }
-
-            p16(d, tree + 0x12, 3);         /* not drawn, no collision */
-            p16(d, tree + 0x1A, i - 1);
-            p32(d, tree + 0x1C, FIRST_ID + planes[i].spline);
-            tree += TREE_SIZE;
-        }
-
         for (k = 0; k < 3; k++)
         {
             box[k] = ((i >= 2) || (low[k] < box[k])) ? low[k] : box[k];
             box[3 + k] = ((i >= 2) || (high[k] > box[3 + k])) ? high[k] : box[3 + k];
         }
 
-        put_bounds(d, leaf, box);
+        if (i >= 2)
+        {
+            put_tree(d, trees + i - 2, nf + 2 * i, 2, box, 3, i - 1);       /* not drawn, no collision */
+            p32(d, ptr(d, T(d) + T_TREES) + (trees + i - 2) * TREE_SIZE + 0x1C, FIRST_ID + planes[i].spline);
+        }
+        else
+        {
+            put_bounds(d, leaf, box);
+        }
     }
 
     return !d->bad;
@@ -403,8 +320,6 @@ static int add_scenes(Drm *d, Drm *ledge, Drm *cathy15)
     add_object_name(d, "spldum");
     add_intros(d, 0);
     add_intros(ledge, 1);
-    p32(d, L_EVENTS, append(d, 4));     /* add_event needs a list */
-    add_reloc(d, L_EVENTS);
     ev = add_event(d, 1);
 
     for (i = LIFT; i <= LEDGE_MARKER; i++)
@@ -560,21 +475,6 @@ static const ImageMove moves[] =
 };
 
 /* --- the files --- */
-
-/* The music that uncut_lost_music.c gives the area. The first file added is
- * the one served, so these rooms do not get it there. */
-static void name_music(Drm *d, const char *music)
-{
-    long at;
-
-    if (g32(d, L_MUSIC) == 0)
-    {
-        at = append(d, 4);
-        p16(d, at, music[0] | (music[1] << 8));
-        p32(d, L_MUSIC, at);
-        add_reloc(d, L_MUSIC);
-    }
-}
 
 /* NULL, or what is not as expected */
 static const char *change_rooms(Drm *level, LinkRoom *room, Drm *cathy15, Drm *cathy8)

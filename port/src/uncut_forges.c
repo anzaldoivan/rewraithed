@@ -41,6 +41,7 @@
 #include <string.h>
 
 #include "uncut_forges.h"
+#include "uncut_script.h"   /* copy_intro */
 
 #define FORGE           "aluka47"
 #define FORGE_HOST      "aluka14"
@@ -77,7 +78,7 @@ static long le32(const unsigned char *p)
 
 long g32(Drm *d, long off)
 {
-    if ((off < 0) || (off + 4 > d->size))
+    if ((off < 0) || (off > d->size - 4))
     {
         d->bad = 1;
         return 0;
@@ -88,7 +89,7 @@ long g32(Drm *d, long off)
 
 void p32(Drm *d, long off, long v)
 {
-    if ((off < 0) || (off + 4 > d->size))
+    if ((off < 0) || (off > d->size - 4))
     {
         d->bad = 1;
         return;
@@ -102,7 +103,7 @@ void p32(Drm *d, long off, long v)
 
 int g16(Drm *d, long off)
 {
-    if ((off < 0) || (off + 2 > d->size))
+    if ((off < 0) || (off > d->size - 2))
     {
         d->bad = 1;
         return 0;
@@ -113,7 +114,7 @@ int g16(Drm *d, long off)
 
 void p16(Drm *d, long off, int v)
 {
-    if ((off < 0) || (off + 2 > d->size))
+    if ((off < 0) || (off > d->size - 2))
     {
         d->bad = 1;
         return;
@@ -156,7 +157,7 @@ int drm_load(Drm *d, const unsigned char *data, long size)
     num = le32(data);
     header = ((num + 512) / 512) * 512 * 4;
 
-    if ((num <= 0) || (header > size) || (4 + num * 4 > size))
+    if ((num <= 0) || (num > size / 4) || (header > size) || (4 + num * 4 > size))
     {
         return 0;
     }
@@ -2903,6 +2904,14 @@ long grow_intros(Drm *d, int more)
 
     p32(d, t + 0x08, count + more);
 
+    if (list == 0)      /* the unit had no intros: its two pointers */
+    {
+        p32(d, t + 0x0C, at);
+        add_reloc(d, t + 0x0C);
+        p32(d, 0x7C, at);
+        add_reloc(d, 0x7C);
+    }
+
     if ((g32(d, 0x78) == count) && (g32(d, 0x7C) == at))
     {
         p32(d, 0x78, count + more);
@@ -2941,7 +2950,7 @@ void add_object_name(Drm *d, const char *name)
 }
 
 /* `n` bytes of `s` at `from` copied to the end of `d`: their offset */
-static long copy_in(Drm *d, Drm *s, long from, long n)
+long copy_in(Drm *d, Drm *s, long from, long n)
 {
     long at;
 
@@ -2961,43 +2970,18 @@ static long copy_in(Drm *d, Drm *s, long from, long n)
     return at;
 }
 
-/* a place of huba18's scene in huba16 */
-static void huba16_place(const int from[3], const int to[3], int x, int y, int z, int far, int out[3])
-{
-    double a = HUBA16_TURN * (3.14159265358979 * 2 / 4096), c = cos(a), s = sin(a);
-    double dx = x - from[0], dy = y - from[1], k = 1;
-
-    if (far)
-    {
-        k = HUBA16_FAR / sqrt(dx * dx + dy * dy);
-    }
-
-    out[0] = to[0] + (int)floor((dx * c - dy * s) * k + 0.5);
-    out[1] = to[1] + (int)floor((dx * s + dy * c) * k + 0.5);
-    out[2] = to[2] + z - from[2];
-}
-
-static void huba16_turn_vector(Drm *d, long off)
-{
-    double a = HUBA16_TURN * (3.14159265358979 * 2 / 4096), c = cos(a), s = sin(a);
-    double x = g32(d, off), y = g32(d, off + 4);
-
-    p32(d, off, (long)floor(x * c - y * s + 0.5));
-    p32(d, off + 4, (long)floor(x * s + y * c + 0.5));
-}
-
 /* huba18's upgrade scene, as huba16's: the new event's number, or 0 */
 static int huba16_scene(Drm *d, Drm *s, long upgrade)
 {
     long sIntros = ptr(s, T(s) + 0x0C), sCount = g32(s, T(s) + 0x08), pi = ptr(s, 0xDC), ev, list, i, k;
     long dIntros, dCount = g32(d, T(d) + 0x08), dpi = ptr(d, 0xDC), newEv, newList, events, unit = g32(d, 0xF8);
-    int from[3] = { 0, 0, 0 }, to[3], n, made = 0, number = 0, nact;
+    Turn turn = { { 0, 0, 0 }, { 0, 0, 0 }, HUBA16_TURN, HUBA16_FAR };
+    int n, made = 0, number = 0, nact;
     long source[8];
-    int far[8];
 
-    to[0] = g16(d, upgrade + 0x20);
-    to[1] = g16(d, upgrade + 0x22);
-    to[2] = g16(d, upgrade + 0x24) + 242;   /* huba18's upgrade, over its floor */
+    turn.to[0] = g16(d, upgrade + 0x20);
+    turn.to[1] = g16(d, upgrade + 0x22);
+    turn.to[2] = g16(d, upgrade + 0x24) + 242;      /* huba18's upgrade, over its floor */
 
     if ((pi == 0) || (g32(s, pi) != 1) || (dpi == 0) || (g32(d, dpi) <= 0))
     {
@@ -3032,9 +3016,9 @@ static int huba16_scene(Drm *d, Drm *s, long upgrade)
 
         if (memcmp(s->body + sIntros + i * INTRO_SIZE, "healthu", 8) == 0)
         {
-            from[0] = g16(s, sIntros + i * INTRO_SIZE + 0x20);
-            from[1] = g16(s, sIntros + i * INTRO_SIZE + 0x22);
-            from[2] = g16(s, sIntros + i * INTRO_SIZE + 0x24);
+            turn.from[0] = g16(s, sIntros + i * INTRO_SIZE + 0x20);
+            turn.from[1] = g16(s, sIntros + i * INTRO_SIZE + 0x22);
+            turn.from[2] = g16(s, sIntros + i * INTRO_SIZE + 0x24);
             source[k] = -1;
         }
         else if (made < 6)
@@ -3048,7 +3032,7 @@ static int huba16_scene(Drm *d, Drm *s, long upgrade)
         }
     }
 
-    if ((from[0] == 0) && (from[1] == 0) && (from[2] == 0))
+    if ((turn.from[0] == 0) && (turn.from[1] == 0) && (turn.from[2] == 0))
     {
         return 0;
     }
@@ -3059,75 +3043,19 @@ static int huba16_scene(Drm *d, Drm *s, long upgrade)
 
     for (k = 0; (k < n) && !d->bad; k++)
     {
-        long ob = ptr(s, list + k * 4), it, ms;
-        int p[3], dx, dy;
-
-        far[k] = 0;
+        long ob = ptr(s, list + k * 4);
 
         if ((g16(s, ob) != 1) || (source[k] < 0))
         {
             continue;
         }
 
-        it = dIntros + (dCount + made) * INTRO_SIZE;
-        memcpy(d->body + it, s->body + source[k], INTRO_SIZE);
-        p32(d, it + 0x14, HUBA16_SCENE_ID + made);
-        dx = g16(s, source[k] + 0x20) - from[0];
-        dy = g16(s, source[k] + 0x22) - from[1];
-        far[k] = (dx * dx + dy * dy > 2000 * 2000);
-        huba16_place(from, to, g16(s, source[k] + 0x20), g16(s, source[k] + 0x22), g16(s, source[k] + 0x24), far[k], p);
-        p16(d, it + 0x20, p[0]);
-        p16(d, it + 0x22, p[1]);
-        p16(d, it + 0x24, p[2]);
-        p16(d, it + 0x1C, g16(s, source[k] + 0x1C) + HUBA16_TURN);
-
-        if ((g32(s, source[k] + 0x30) != 0) || (g32(s, source[k] + 0x3C) != 0))
+        if ((g32(s, source[k] + 0x30) != 0) || !copy_intro(d, dIntros + (dCount + made) * INTRO_SIZE, s, source[k], &turn))
         {
             return 0;       /* data or a signal: not as expected */
         }
 
-        /* a camera path: its MultiSpline, positional only */
-        if ((ms = ptr(s, source[k] + 0x38)) != 0)
-        {
-            long spline = ptr(s, ms), keys, nms, nsp, nk;
-            int nkeys, j;
-
-            if ((spline == 0) || (g32(s, ms + 4) != 0) || (g32(s, ms + 8) != 0) || (g32(s, ms + 12) != 0))
-            {
-                return 0;
-            }
-
-            keys = ptr(s, spline);
-            nkeys = g16(s, spline + 4);
-            nms = copy_in(d, s, ms, 0x50);
-            nsp = copy_in(d, s, spline, 8);
-            nk = copy_in(d, s, keys, (long)nkeys * 0x20);
-
-            if (d->bad)
-            {
-                return 0;
-            }
-
-            p32(d, it + 0x38, nms);
-            add_reloc(d, it + 0x38);
-            p32(d, nms, nsp);
-            add_reloc(d, nms);
-            p32(d, nsp, nk);
-            add_reloc(d, nsp);
-
-            for (j = 0; j < nkeys; j++)
-            {
-                long key = nk + j * 0x20;
-
-                huba16_place(from, to, g16(d, key + 2), g16(d, key + 4), g16(d, key + 6), far[k], p);
-                p16(d, key + 2, p[0]);
-                p16(d, key + 4, p[1]);
-                p16(d, key + 6, p[2]);
-                huba16_turn_vector(d, key + 8);
-                huba16_turn_vector(d, key + 20);
-            }
-        }
-
+        p32(d, dIntros + (dCount + made) * INTRO_SIZE + 0x14, HUBA16_SCENE_ID + made);
         source[k] = HUBA16_SCENE_ID + made;     /* now its UniqueID */
         made++;
     }

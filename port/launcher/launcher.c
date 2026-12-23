@@ -714,7 +714,7 @@ static void show_settings(void)
     yes_no_set(ID_DC_YES, settings.dcModels && dc_disc_locate(NULL, 0, NULL, 0));
 
     /* only on while the April disc is in the proto folder */
-    yes_no_set(ID_PROTO_YES, settings.protoAssets && proto_disc_locate(NULL, 0, NULL, 0));
+    yes_no_set(ID_PROTO_YES, settings.protoAssets && proto_disc_locate(PROTO_DISC_APRIL, NULL, 0, NULL, 0));
     {
         int movies = settings.gameMovies;
 
@@ -914,15 +914,15 @@ static void open_editor(void)
     CloseHandle(pi.hProcess);
 }
 
-/* The April 14, 1999 prototype's disc is in the proto folder: 1. Otherwise
- * the folder is made and a message box (`title`) tells where the disc goes. */
-static int april_disc_found(HWND hwnd, const wchar_t *title)
+/* That prototype's disc is in the proto folder: 1. Otherwise the folder is
+ * made and a message box (`title`) tells where the disc goes. */
+static int proto_disc_found(HWND hwnd, ProtoDisc disc, const wchar_t *title)
 {
     char problem[700];
     char folder[MAX_PATH];
     wchar_t text[2000];
     HCURSOR old = SetCursor(LoadCursor(NULL, IDC_WAIT));
-    int found = proto_disc_locate(NULL, 0, problem, sizeof(problem));
+    int found = proto_disc_locate(disc, NULL, 0, problem, sizeof(problem));
 
     SetCursor(old);
 
@@ -935,12 +935,12 @@ static int april_disc_found(HWND hwnd, const wchar_t *title)
     CreateDirectoryA(folder, NULL);
 
     swprintf(text, 2000,
-        L"%ls needs your own copy of the April 14, 1999 prototype of Soul Reaver.\n\n"
+        L"%ls needs your own copy of the %hs prototype of Soul Reaver.\n\n"
         L"Place your image of its disc (the .cue and .bin, or the .bin alone) in this folder, or in a folder "
         L"inside it:\n\n%hs\n\n"
         L"or place the prototype's archive (.7z or .zip, with its date in the name) there and press "
-        L"Load Earlier Areas, which unpacks it into the 1999-04-14 folder. Then try again.\n\n(%hs)",
-        title, folder, problem);
+        L"Load Earlier Areas, which unpacks it into a folder named by its date. Then try again.\n\n(%hs)",
+        title, proto_disc_name(disc), folder, problem);
     MessageBoxW(hwnd, text, title, MB_ICONINFORMATION);
     return 0;
 }
@@ -1064,31 +1064,26 @@ static int play(void)
         }
     }
 
-    /* -uncut requires the April disc: the Spirit Glyph's cast and icon come
-     * from it */
-    if (parameter_given("-uncut") && !april_disc_found(main_window, L"-uncut"))
+    /* -uncut requires both discs and the Lost Levels (port/src/pc_main.c) */
+    if (parameter_given("-uncut") &&
+        (!proto_disc_found(main_window, PROTO_DISC_FEBRUARY, L"-uncut") ||
+         !proto_disc_found(main_window, PROTO_DISC_APRIL, L"-uncut")))
     {
         return 0;
     }
 
-    /* -uncut with the Lost Levels converted by an older version: part of
-     * -uncut's content comes from them (the Water Forge and what it holds),
-     * and the game leaves it out until they are converted again */
-    if (parameter_given("-uncut") && lost_levels_outdated())
+    if (parameter_given("-uncut") && !lost_levels_ready())
     {
-        int answer = MessageBoxW(main_window,
-            L"The Lost Levels were loaded with an older version of Rewraithed. Some of -uncut's content comes from "
-            L"them (the Water Forge and what it holds), and the game leaves it out until they are loaded again.\n\n"
-            L"Reload the Lost Levels now? This takes a minute or two.\n\n"
-            L"Yes: reload them, then play.\nNo: play without that content.\nCancel: back to the launcher.",
-            L"Lost Levels", MB_ICONWARNING | MB_YESNOCANCEL);
-
-        if (answer == IDCANCEL)
+        if (MessageBoxW(main_window,
+            L"-uncut needs the Lost Levels (the Undercity and other cut areas). They aren't loaded, or were loaded "
+            L"with an older version of Rewraithed.\n\n"
+            L"Load the Lost Levels now, then play? This takes a minute or two.",
+            L"Lost Levels", MB_ICONWARNING | MB_YESNO) != IDYES)
         {
             return 0;
         }
 
-        if ((answer == IDYES) && !lost_levels_convert(main_window, ui_font, dpi))
+        if (!lost_levels_convert(main_window, ui_font, dpi))
         {
             return 0;
         }
@@ -1225,7 +1220,7 @@ static LRESULT CALLBACK main_proc_options(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             yes_no_set(ID_DC_YES, 0);
             return 0;
         case ID_PROTO_YES:
-            yes_no_set(ID_PROTO_YES, april_disc_found(hwnd, L"Use Proto Assets"));
+            yes_no_set(ID_PROTO_YES, proto_disc_found(hwnd, PROTO_DISC_APRIL, L"Use Proto Assets"));
             return 0;
         case ID_PROTO_NO:
             yes_no_set(ID_PROTO_YES, 0);

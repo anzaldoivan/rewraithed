@@ -1,31 +1,33 @@
 /*
  * -uncut: Raziel's possession ability, cut from the game.
  *
- * The February 1999 prototype has the monster half of it: an idle monster
- * hands commands shaped like Raziel's controls (move in a direction, attack,
- * fire a projectile, stop) to MON_PossessedMessageHandler, which turns,
- * walks, runs, attacks and shoots with the monster's own speeds and attacks.
- * Raziel's player structure had a "possessed" instance, but nothing in that
- * build ever set it: the part that hands Raziel's controls to a monster was
- * never written. Here it is, in the spirit of the rest:
+ * The February 1999 prototype has most of it. An idle monster hands commands
+ * shaped like Raziel's controls to MON_PossessedMessageHandler (move in a
+ * direction, attack, fire a projectile, stop). That function moves and fights
+ * with the monster's own speeds and attacks. At a switch the monster turns to it
+ * and plays a clip (MON_DoEntry, MON_Do). Raziel's player structure has a
+ * "possessed" instance, which gets the pad's commands. The code that sets it is
+ * not found in that build. Here is the whole, in the spirit of the rest:
  *
- *  - aiming (L2 + R2, or the mouse's aim button), Feed possesses the monster
- *    nearest the middle of the view;
- *  - the monster becomes "controlled", as level scripts make monsters
- *    (message 0x4000E: its AI stands aside), and the camera follows it;
- *  - each frame the pad becomes the February messages, posted to it, and
- *    Raziel's own controls are cleared (but for Start and Select);
- *  - Feed again, or the monster's death, gives Raziel back his body (and
- *    so does turning possession off on the debug menu's Cut Content page);
- *  - Attack by a switch (a valve, a lever) works it, as Raziel does;
- *  - a cutscene (Raziel puppeted by a level script) gives Raziel back his
- *    body before it starts, and none can be possessed until it ends. One
- *    the possessed monster set off (the city9 valve's) was written for
- *    Raziel doing it and leaves him where he would have stood; he is put
- *    back where he was.
+ *  - Feed possesses the monster nearest the middle of the view while Raziel
+ *    aims (L2 + R2, or the mouse's aim button).
+ *  - The monster becomes "controlled", as level scripts make monsters (message
+ *    0x4000E). Its AI stands aside, and the camera follows it.
+ *  - Each frame the pad becomes the February messages, posted to it. Raziel's
+ *    own controls are cleared, but for Start and Select.
+ *  - Feed again, or the monster's death, gives Raziel back his body. So does
+ *    turning possession off on the debug menu's Cut Content page.
+ *  - Attack by a switch (a valve, a lever) works it, as Raziel does. A monster
+ *    that has the clip goes to arm's length of the switch and turns to it
+ *    first. It hears nothing until the clip's end.
+ *  - A cutscene (Raziel puppeted by a level script) gives Raziel back his body
+ *    before it starts. None can be possessed until it ends.
+ *  - A cutscene that the possessed monster set off (the city9 valve's) was
+ *    written for Raziel doing it. It leaves him where he would have stood, so
+ *    he is put back where he was.
  *
  * MON_PossessedMessageHandler is the February function (decompiled by
- * AesirHod, 95% matching), adapted to the July structures; the hook in
+ * AesirHod, 95% matching), adapted to the July structures. The hook in
  * MON_IdleMessageHandler (fixup) is the February one, taken by the possessed
  * monster only.
  */
@@ -77,9 +79,28 @@ int rcos(int a);
 #define SWITCH_HOLD     6   /* a lever held down while Attack is */
 #define SWITCH_SIDED    9   /* worked from either side */
 
+/* a switch's status (SwitchPhysOb, PHYSOBS.c) */
+#define SWITCH_ON       0x1
+#define SWITCH_PULLED   0x4 /* until the end of the pull */
+
+enum { NOTHING, GOES, STOPS, TURNS, PULLS };
+
+#define ARM             390     /* from the Turelim to a lever that his hands meet */
+#define ARM_SLACK       60
+#define WAY_TIME        (150 * 4096)    /* 5 s of timeMult: then something is in his way */
+
+#define TURNING         0x10000000  /* mv->auxFlags: a controlled monster turns to destination.z (MON_Idle) */
+#define STAYS_AWAKE     0x80        /* flags2: also far from the camera (INSTANCE_DeactivateFarInstances) */
+#define ANIM_RUNS       0x4000000   /* mv->mvFlags, until the end of a clip (MON_AnimCallback) */
+
 static int uncut = -1;
 static Instance *possessed;
-static Instance *heldSwitch;
+static long heldSwitch;     /* the UniqueID of a lever that has to go back, or 0 */
+static int pullSeen;        /* the scripts had a frame with its pull at the end */
+static int handsAt;         /* what the monster does at a switch */
+static long handsSwitch;    /* its UniqueID */
+static int way;             /* 1: he walks to it, -1: away from it */
+static long wayTime;
 static int inCutscene;
 
 /* where Raziel stood when a cutscene took over during possession, and for
@@ -363,6 +384,7 @@ static void possess(Instance *instance)
     possessed = instance;
     possessedID = instance->introUniqueID;
     wasMoving = 0;
+    handsAt = NOTHING;
 
     /* controlled, as a level script would make it: its AI stands aside */
     INSTANCE_Post(instance, 0x4000E, 1);
@@ -376,16 +398,16 @@ static void possess(Instance *instance)
 
 static void release(int alive)
 {
+    if (INSTANCE_Find(possessedID) == possessed)        /* also one that only left the game for a time (is_dead) */
+    {
+        ((MonsterVars *)possessed->extraData)->auxFlags &= ~TURNING;
+        possessed->flags2 &= ~STAYS_AWAKE;
+    }
+
     if (alive)
     {
         INSTANCE_Post(possessed, 0, 0);
         INSTANCE_Post(possessed, 0x4000E, 0);
-    }
-
-    if (heldSwitch != NULL)
-    {
-        INSTANCE_Post(heldSwitch, 0x800020, 0);
-        heldSwitch = NULL;
     }
 
     possessed = NULL;
@@ -458,20 +480,51 @@ static Instance *switch_in_reach(Instance *monster)
     return best;
 }
 
+/* A held lever goes back when its pull has ended and Attack is let go of, as
+ * Raziel's does (StateHandlerPullSwitch). The level's scripts see a pull only
+ * at its end, so they get one frame first. */
+static void put_lever_back(int held)
+{
+    Instance *lever = (heldSwitch != 0) ? INSTANCE_Find(heldSwitch) : NULL;
+    long status = (lever != NULL) ? INSTANCE_Query(lever, queryPhysicalStatus) : 0;
+
+    if (status & SWITCH_PULLED)
+    {
+        return;
+    }
+
+    if ((status & SWITCH_ON) && (held || !pullSeen))
+    {
+        pullSeen = 1;
+        return;
+    }
+
+    if (status & SWITCH_ON)
+    {
+        INSTANCE_Post(lever, 0x800020, 0);
+    }
+
+    heldSwitch = 0;
+}
+
+/* walking (controlled) heads for mv->destination: just ahead */
+static void send_monster(Instance *monster, short yaw, int walk)
+{
+    MonsterVars *mv = (MonsterVars *)monster->extraData;
+
+    mv->destination.x = monster->position.x + (short)((rsin(yaw) * 1500) >> 12);
+    mv->destination.y = monster->position.y - (short)((rcos(yaw) * 1500) >> 12);
+    mv->destination.z = monster->position.z;
+
+    INSTANCE_Post(monster, 0x10000000 | (walk ? 0x1000 : 0), yaw);
+}
+
 /* the switch works as when Raziel pulls it (StateHandlerPullSwitch): it
  * plays its own animation and changes state, which the level's scripts
  * follow. Raziel's own pulling animation is for his body only. */
-static int work_switch(Instance *monster)
+static void pull_switch(Instance *monster, Instance *sw)
 {
-    Instance *sw = switch_in_reach(monster);
-    long switchClass;
-
-    if (sw == NULL)
-    {
-        return 0;
-    }
-
-    switchClass = INSTANCE_Query(sw, queryPhysicalClass);
+    long switchClass = INSTANCE_Query(sw, queryPhysicalClass);
 
     if (switchClass == SWITCH_SIDED)
     {
@@ -500,12 +553,92 @@ static int work_switch(Instance *monster)
 
     if (switchClass == SWITCH_HOLD)
     {
-        heldSwitch = sw;
+        heldSwitch = sw->introUniqueID;
+        pullSeen = 0;
     }
 
     printf("[rewraithed] -uncut: %s works a switch (class %ld)\n", monster->introName, switchClass);
+}
+
+/* Attack by a switch: 1, or 0 for no switch in reach */
+static int work_switch(Instance *monster)
+{
+    Instance *sw = switch_in_reach(monster);
+
+    if ((sw == NULL) || (heldSwitch != 0))      /* or still at a lever */
+    {
+        return sw != NULL;
+    }
+
+    if ((signed char)((MonsterVars *)monster->extraData)->subAttr->animList[MONSTER_ANIM_FLIPSWITCH] == -1)
+    {
+        pull_switch(monster, sw);
+    }
+    else
+    {
+        handsAt = GOES;
+        handsSwitch = sw->introUniqueID;
+        wayTime = 0;
+    }
 
     return 1;
+}
+
+/* The monster goes to where its hands meet the switch, stands and turns to it.
+ * Then its hands move as it works. 1 until it is done. A hit ends it too. */
+static int hands_at_switch(Instance *monster)
+{
+    MonsterVars *mv = (MonsterVars *)monster->extraData;
+    Instance *sw = (handsAt != NOTHING) ? INSTANCE_Find(handsSwitch) : NULL;
+    int state = monster->currentMainState;
+
+    if ((sw == NULL) || ((state != MONSTER_STATE_IDLE) &&
+        ((handsAt > STOPS) || ((state != MONSTER_STATE_WANDER) && (state != MONSTER_STATE_PURSUE)))))
+    {
+        mv->auxFlags &= (handsAt == TURNS) ? ~TURNING : -1;
+        handsAt = NOTHING;
+    }
+    else if (handsAt == GOES)
+    {
+        long gap = MATH3D_LengthXYZ(sw->position.x - monster->position.x, sw->position.y - monster->position.y, 0) - ARM;
+
+        if (wayTime == 0)
+        {
+            way = (abs(gap) <= ARM_SLACK) ? 0 : (gap > 0) ? 1 : -1;
+        }
+
+        if ((way * gap > 0) && (wayTime < WAY_TIME))
+        {
+            wayTime += gameTrackerX.timeMult;
+            send_monster(monster, MATH3D_AngleFromPosToPos((way > 0) ? &monster->position : &sw->position,
+                (way > 0) ? &sw->position : &monster->position), 1);
+        }
+        else
+        {
+            INSTANCE_Post(monster, 0, 0);
+            wasMoving = 0;
+            handsAt = STOPS;
+        }
+    }
+    else if ((handsAt == STOPS) && (state == MONSTER_STATE_IDLE))
+    {
+        mv->destination.z = MATH3D_AngleFromPosToPos(&monster->position, &sw->position) & 0xFFF;
+        mv->auxFlags |= TURNING;
+        handsAt = TURNS;
+    }
+    else if ((handsAt == TURNS) && !(mv->auxFlags & TURNING))
+    {
+        pull_switch(monster, sw);
+        MON_PlayAnim(monster, MONSTER_ANIM_FLIPSWITCH, 1);
+        handsAt = PULLS;
+    }
+    else if ((handsAt == PULLS) && !(mv->mvFlags & ANIM_RUNS))
+    {
+        MON_SwitchState(monster, MONSTER_STATE_IDLE);
+        handsAt = NOTHING;
+    }
+
+    return handsAt != NOTHING;
 }
 
 /* the direction pushed, as a world angle (Raziel's own ProcessMovement) */
@@ -606,7 +739,17 @@ void port_uncut_frame(GameTracker *gameTracker)
         putBackFrames--;
     }
 
-    if ((gameTracker->gameMode != 0) || inCutscene)
+    if (gameTracker->gameMode != 0)
+    {
+        return;
+    }
+
+    if (!(gameTracker->streamFlags & 0x100000))     /* the glyph menu stops the scripts */
+    {
+        put_lever_back((possessed != NULL) && (held & CMD_ATTACK));
+    }
+
+    if (inCutscene)
     {
         return;
     }
@@ -655,30 +798,31 @@ void port_uncut_frame(GameTracker *gameTracker)
         return;
     }
 
-    if (pushed_direction(command, &yaw))
+    possessed->flags2 |= STAYS_AWAKE;       /* a script's camera can be far from him */
+
+    /* Without his controls he does not hear that nothing is pushed, and runs
+     * on. The 4 is for StateHandlerMove, which waits while a key is held. */
+    INSTANCE_Post(gameTracker->playerInstance, 0, 4);
+
+    /* a script's camera ends on Raziel (CAMERA_RestoreMode) */
+    if ((theCamera.mode != 5) && (theCamera.focusInstance == gameTracker->playerInstance))
     {
-        MonsterVars *mv = (MonsterVars *)possessed->extraData;
-        int walk = (held & CMD_STEALTH) != 0;
+        CAMERA_SetInstanceFocus(&theCamera, possessed);
+    }
 
-        /* walking (controlled) heads for mv->destination: just ahead */
-        mv->destination.x = possessed->position.x + (short)((rsin(yaw) * 1500) >> 12);
-        mv->destination.y = possessed->position.y - (short)((rcos(yaw) * 1500) >> 12);
-        mv->destination.z = possessed->position.z;
-
-        INSTANCE_Post(possessed, 0x10000000 | (walk ? 0x1000 : 0), yaw);
+    if (hands_at_switch(possessed))
+    {
+        pressed = 0;
+    }
+    else if (pushed_direction(command, &yaw))
+    {
+        send_monster(possessed, yaw, (held & CMD_STEALTH) != 0);
         wasMoving = 1;
     }
     else if (wasMoving)
     {
         INSTANCE_Post(possessed, 0, 0);
         wasMoving = 0;
-    }
-
-    /* a held lever goes back when Attack is let go of */
-    if ((heldSwitch != NULL) && !(held & CMD_ATTACK))
-    {
-        INSTANCE_Post(heldSwitch, 0x800020, 0);
-        heldSwitch = NULL;
     }
 
     /* Attack by a switch works it; anywhere else, attacks */

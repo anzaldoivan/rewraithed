@@ -1,23 +1,22 @@
 /*
  * -uncut: the level builders that run at start-up write scenes into copies
- * of the disc's units. This file has their shared parts: the words of a
- * script, the events of a level image, scenes from the player's disc, intros
- * with their paths, and a unit's sounds.
+ * of the disc's units. This file has their shared parts. They are the words of
+ * a script, the events of a level image and scenes from the player's disc. They
+ * are also intros with their paths, and a unit's sounds.
  *
  * The game's script code reads the words (EVENT.c, EVENT_ParseOpcode).
  * SPLINE.c reads the paths (_SplineS2Pos). The sound code reads the .snf
  * files with their .smf files (AADSFX.c).
  *
- * Called from the level builders (uncut_kain2.c, uncut_turel_scene.c and
- * uncut_lair_retreat.c).
+ * Called from the level builders.
  */
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "uncut_script.h"
 
 /* Level and Event fields */
-#define L_EVENTS        0xDC
 #define SFXMKR_SIZE     0x24
 #define EVENT_SIZE      0x1C
 #define OBJECT_SIZE     0x14    /* EventInstanceObject, the largest */
@@ -156,11 +155,10 @@ long find_event(Drm *d, int number)
 /* a new event with no objects and no actions */
 long add_event(Drm *d, int number)
 {
-    long list = ptr(d, L_EVENTS), n = g32(d, list), ev = append(d, EVENT_SIZE), events = append(d, 4 + (n + 1) * 4), i;
+    long list = ptr(d, L_EVENTS), n = (list != 0) ? g32(d, list) : 0, ev = append(d, EVENT_SIZE), events = append(d, 4 + (n + 1) * 4), i;
 
-    if (d->bad || (list == 0))
+    if (d->bad)
     {
-        d->bad = 1;
         return 0;
     }
 
@@ -174,6 +172,7 @@ long add_event(Drm *d, int number)
     }
 
     p32(d, L_EVENTS, events);
+    add_reloc(d, L_EVENTS);
 
     return ev;
 }
@@ -222,6 +221,36 @@ int event_object(Drm *d, long ev, int type, int number, long unit, long id)
     p16(d, ev + 2, n + 1);
 
     return n;
+}
+
+int move_event_objects(Drm *d, int type, long from, long to, int *others)
+{
+    long events = ptr(d, L_EVENTS), n = (events != 0) ? g32(d, events) : 0, i, k;
+    int moved = 0;
+
+    *others = 0;
+
+    for (i = 0; (i < n) && !d->bad; i++)
+    {
+        long ev = ptr(d, events + 4 + i * 4);
+
+        for (k = 0; k < g16(d, ev + 2); k++)
+        {
+            long ob = ptr(d, ptr(d, ev + E_OBJECTS) + k * 4);
+
+            if ((g16(d, ob) == type) && (g32(d, ob + 4) == from))
+            {
+                p32(d, ob + 4, to);
+                moved++;
+            }
+            else
+            {
+                (*others)++;
+            }
+        }
+    }
+
+    return moved;
 }
 
 /* `n` words of `w` to `out`, where object `k` becomes object `index[k]`
@@ -324,6 +353,13 @@ void add_action(Drm *d, long ev, const short *condition, int conditionWords, con
     d->body[ev + 4] = (unsigned char)(n + 1);
 }
 
+void set_script(Drm *d, long ev, long field, int action, const short *w, int words)
+{
+    long code = new_script(d, w, words, NULL);
+
+    p32(d, ptr(d, ev + field) + action * 4, code);
+}
+
 /* the intro `name` with number `num`, or 0 */
 long find_intro(Drm *d, const char *name, int num)
 {
@@ -404,6 +440,35 @@ int replace_words(short *w, int n, int from, int to, const short *with, int coun
     return n - (to - from) + count;
 }
 
+int edit_words(short *w, int n, const Edit *edit, int edits)
+{
+    int at = 0, from, to, i;
+
+    for (i = 0; (i < edits) && (n >= 0); i++, at = to)
+    {
+        from = find_statement(w, n, at, edit[i].from, edit[i].fromWords);
+        to = statement_end(w, n, from);
+
+        if (edit[i].to != NULL)
+        {
+            to = find_statement(w, n, to, edit[i].to, edit[i].toWords);
+        }
+
+        if (to < 0)
+        {
+            return -1;
+        }
+
+        if (edit[i].withWords >= 0)
+        {
+            n = replace_words(w, n, from, to, (edit[i].with != NULL) ? edit[i].with : w, edit[i].withWords);
+            to = from + edit[i].withWords;
+        }
+    }
+
+    return n;
+}
+
 /* the scene joins the event: 1, or 0 if it is not as expected */
 int add_scene(Drm *d, long ev, const short *condition, int conditionWords, const short *w, int n)
 {
@@ -420,6 +485,21 @@ int add_scene(Drm *d, long ev, const short *condition, int conditionWords, const
     }
 
     return whole;
+}
+
+int add_disc_scene(Drm *d, long ev, Drm *disc, int number, int action, const Part *part, int parts, const int *index,
+                   const Edit *edit, int edits)
+{
+    int n = 0, m = 0, added;
+    short *condition = disc_words(disc, number, E_CONDITIONS, action, part, parts, index, &m);
+    short *w = disc_words(disc, number, E_ACTIONS, action, part, parts, index, &n);
+
+    n = (w != NULL) ? edit_words(w, n, edit, edits) : 0;
+    added = (condition != NULL) && add_scene(d, ev, condition, m, w, n);
+    free(condition);
+    free(w);
+
+    return added;
 }
 
 /* the word of statement `k` of a script (0 is its DO), or -1 */
@@ -553,6 +633,135 @@ void put_path(Drm *d, long it, const char *name, int num, long id, const short b
             p32(d, k + 0x14 + a * 4, step * in / span);
         }
     }
+}
+
+static double turn_angle(const Turn *turn)
+{
+    return turn->angle * (3.14159265358979 * 2 / 4096);
+}
+
+static void turn_place(Drm *d, long off, const Turn *turn, int far)
+{
+    double c = cos(turn_angle(turn)), s = sin(turn_angle(turn));
+    double dx = g16(d, off) - turn->from[0], dy = g16(d, off + 2) - turn->from[1], k = far ? turn->far / sqrt(dx * dx + dy * dy) : 1;
+
+    p16(d, off, turn->to[0] + (int)floor((dx * c - dy * s) * k + 0.5));
+    p16(d, off + 2, turn->to[1] + (int)floor((dx * s + dy * c) * k + 0.5));
+    p16(d, off + 4, turn->to[2] + g16(d, off + 4) - turn->from[2]);
+}
+
+static void turn_vector(Drm *d, long off, const Turn *turn)
+{
+    double c = cos(turn_angle(turn)), s = sin(turn_angle(turn)), x = g32(d, off), y = g32(d, off + 4);
+
+    p32(d, off, (long)floor(x * c - y * s + 0.5));
+    p32(d, off + 4, (long)floor(x * s + y * c + 0.5));
+}
+
+/* the intro's list of INICommands, which ends with command 0 */
+static long copy_data(Drm *d, Drm *s, long from)
+{
+    long end = from;
+
+    while ((g16(s, end) != 0) && !s->bad)
+    {
+        if (g16(s, end + 2) < 0)
+        {
+            s->bad = 1;     /* no list of commands */
+            return 0;
+        }
+
+        end += 4 + g16(s, end + 2) * 4;
+    }
+
+    return copy_in(d, s, from, end + 4 - from);
+}
+
+#define ROT_KEY_SIZE    10      /* SplineRotKey */
+
+int copy_intro(Drm *d, long it, Drm *s, long intro, const Turn *turn)
+{
+    long data = ptr(s, intro + 0x30), multi = ptr(s, intro + 0x38), spline = (multi != 0) ? ptr(s, multi) : 0, at[3], keys;
+    long turns = (multi != 0) ? ptr(s, multi + 4) : 0;
+    int dx = g16(s, intro + 0x20) - turn->from[0], dy = g16(s, intro + 0x22) - turn->from[1], i;
+    int far = (turn->far != 0) && (dx * dx + dy * dy > 2000 * 2000);
+
+    if ((g32(s, intro + 0x3C) != 0) || (intro + INTRO_SIZE > s->size) || d->bad ||
+        ((turns != 0) && (turn->angle != 0)) ||
+        ((multi != 0) && ((spline == 0) || (g32(s, multi + 8) != 0) || (g32(s, multi + 12) != 0))))
+    {
+        return 0;
+    }
+
+    memcpy(d->body + it, s->body + intro, INTRO_SIZE);
+    p32(d, it + 0x30, 0);
+    p32(d, it + 0x38, 0);
+    turn_place(d, it + 0x20, turn, far);
+    p16(d, it + 0x1C, g16(s, intro + 0x1C) + turn->angle);
+
+    if (data != 0)
+    {
+        p32(d, it + 0x30, copy_data(d, s, data));
+        add_reloc(d, it + 0x30);
+    }
+
+    if (multi != 0)
+    {
+        keys = g16(s, spline + 4);
+        at[0] = copy_in(d, s, multi, 0x50);
+        at[1] = copy_in(d, s, spline, 8);
+        at[2] = copy_in(d, s, ptr(s, spline), keys * 0x20);
+
+        for (i = 0; i < 3; i++)
+        {
+            long field = (i == 0) ? it + 0x38 : at[i - 1];
+
+            p32(d, field, at[i]);
+            add_reloc(d, field);
+        }
+
+        for (i = 0; (i < keys) && !d->bad; i++)
+        {
+            turn_place(d, at[2] + i * 0x20 + 2, turn, far);
+            turn_vector(d, at[2] + i * 0x20 + 8, turn);
+            turn_vector(d, at[2] + i * 0x20 + 20, turn);
+        }
+
+        if (turns != 0)
+        {
+            long copy = copy_in(d, s, turns, 8), turnKeys = copy_in(d, s, ptr(s, turns), g16(s, turns + 4) * ROT_KEY_SIZE);
+
+            p32(d, at[0] + 4, copy);
+            add_reloc(d, at[0] + 4);
+            p32(d, copy, turnKeys);
+            add_reloc(d, copy);
+        }
+    }
+
+    return !d->bad && !s->bad;
+}
+
+void add_plan_marker(Drm *d, const short at[3], int id)
+{
+    long list = ptr(d, L_PLAN_MARKERS + 4), n = g32(d, L_PLAN_MARKERS), longer = append(d, (n + 1) * 8);
+    int k;
+
+    if (d->bad || ((list != 0) && (list + n * 8 > d->size)))
+    {
+        d->bad = 1;
+        return;
+    }
+
+    memcpy(d->body + longer, d->body + list, (size_t)((list != 0) ? n : 0) * 8);
+
+    for (k = 0; k < 4; k++)
+    {
+        p16(d, longer + n * 8 + k * 2, (k < 3) ? at[k] : id);
+    }
+
+    p32(d, L_PLAN_MARKERS, n + 1);
+    p32(d, L_PLAN_MARKERS + 4, longer);
+    add_reloc(d, L_PLAN_MARKERS + 4);
 }
 
 /* the intro with the UniqueID `id`, or 0 */

@@ -10,6 +10,8 @@
 #include "uncut_forges.h"   /* Drm */
 
 /* Level and Event fields */
+#define L_EVENTS        0xDC    /* PuzzleInstances: a count, then the events */
+#define L_PLAN_MARKERS  0xE0    /* a count and a list: x, y, z and the ID */
 #define L_SOUNDS        0xE8    /* the count of SFXMkr, then the list */
 #define L_UNIT_ID       0xF8
 #define E_OBJECTS       0x10
@@ -29,6 +31,7 @@
 #define DONE            9
 #define NUM(n)          12, (n)
 #define PLUS            13
+#define LESS            21, END
 #define GAME            28
 #define PLAYER          29
 #define ANY             -1      /* in a pattern: one word of any value */
@@ -43,6 +46,10 @@
 #define VARIABLE(o, v)      OBJ(o), ATTR(ATTR_VARIABLE), (v)
 #define VOICE(n)            GAME, ATTR(ATTR_VOICEPLAY), NUM(n), SET
 #define CALL(o)             OBJ(o), ATTR(ATTR_CALL), END
+/* a condition: the room is loaded, and variable 0 of the event `ev` is `value`
+ * (`compare` is AND) or less (LESS) */
+#define LOADED_WITH(signal, ev, value, compare) \
+    IF, OBJ(signal), ATTR(ATTR_CROSSED), END, VARIABLE(ev, 0), NUM(value), compare, ENDIF
 #define COUNT(w)            ((int)(sizeof(w) / sizeof((w)[0])))
 
 /* a point of a path: the frames to the next point, and the place from the path's base */
@@ -80,10 +87,19 @@ long add_event(Drm *d, int number);
  * list. An instance is known by its UniqueID, the others by their number. */
 int event_object(Drm *d, long ev, int type, int number, long unit, long id);
 
+/* The unit's events have objects of the kind `type` in the unit `from`. They are
+ * in the unit `to` now. Returns how many, and `others` gets the number of the
+ * rest. */
+int move_event_objects(Drm *d, int type, long from, long to, int *others);
+
 /* One more action for the event, with its condition (NULL for none).
  * `index` is as in copy_words. */
 void add_action(Drm *d, long ev, const short *condition, int conditionWords, const short *action,
                 int actionWords, const int *index);
+
+/* other words for an action of the event, or for its condition: the list at
+ * `field` (E_CONDITIONS or E_ACTIONS) has one now */
+void set_script(Drm *d, long ev, long field, int action, const short *w, int words);
 
 /* `n` words of `w` to `out`, where object `k` becomes object `index[k]`
  * (NULL: each object keeps its number) */
@@ -117,6 +133,31 @@ int replace_words(short *w, int n, int from, int to, const short *with, int coun
  * it is not as expected */
 int add_scene(Drm *d, long ev, const short *condition, int conditionWords, const short *w, int n);
 
+/* One change of a scene. The next statement that starts with `from` becomes
+ * `with`. If there is a `to`, so do those after it, up to the next one that
+ * starts with `to`. KEEP leaves them. The next change looks after them. */
+typedef struct
+{
+    const short *from;
+    int fromWords;
+    const short *to;
+    int toWords;
+    const short *with;
+    int withWords;
+} Edit;
+
+#define KEEP            NULL, -1
+
+/* Makes the changes in their order. Returns the new length, or -1 for a
+ * statement that is not there. `w` has room for all of the new words. */
+int edit_words(short *w, int n, const Edit *edit, int edits);
+
+/* An action of the disc room's event `number` joins the event with its
+ * condition. The objects are as in disc_words, and `edit` has the changes of the
+ * action. 1, or 0 */
+int add_disc_scene(Drm *d, long ev, Drm *disc, int number, int action, const Part *part, int parts, const int *index,
+                   const Edit *edit, int edits);
+
 /* A piece of a scene: words of this port, then a block of the disc's
  * statements, `first` to `last` (statement 0 is the DO). Each of the two has
  * the attribute that is beside it. A `last` of 0 is no block. */
@@ -149,6 +190,22 @@ void put_intro(Drm *d, long it, const char *name, int num, long id, const short 
  * MultiSpline with a positional Spline of SplineKeys. A key's tangents are
  * those of a Catmull-Rom curve, each for one segment (_SplineS2Pos). */
 void put_path(Drm *d, long it, const char *name, int num, long id, const short base[3], const PathKey *key, int count);
+
+/* a place of another room, here: turned around `from`, which is at `to` */
+typedef struct
+{
+    int from[3], to[3];
+    int angle;                  /* of 4096 */
+    int far;                    /* what is over 2000 away is put this far away. 0: it keeps its distance */
+} Turn;
+
+/* A copy at `it` of an intro of another room, with its data and its path. 1, or
+ * 0 for one with a signal or another kind of path. A path that turns the
+ * object needs an angle of 0. The copy keeps its UniqueID. */
+int copy_intro(Drm *d, long it, Drm *s, long intro, const Turn *turn);
+
+/* a place that monsters go to: they know it by `id`, in their intros' data */
+void add_plan_marker(Drm *d, const short at[3], int id);
 
 /* 1 if the bank has sfx `id` */
 int bank_has(const Bank *bank, int id);

@@ -1,0 +1,336 @@
+/* uncut_link.c: doorways that get another room's shape, and uncut_routes.c,
+ * which is included with two small ways of the test's own. */
+#include "../../src/uncut_routes.c"
+#include "../routes/small_room.h"
+
+#include <math.h>
+
+static const char *scenario;
+
+#define CHECK(expr) do { \
+    if (!(expr)) { \
+        fprintf(stderr, "%s (%d): %s\n", scenario, __LINE__, #expr); \
+        abort(); \
+    } \
+} while (0)
+
+/* --- doorways --- */
+
+/* A doorway along x with a wall under it, whose upper corners are its rim. The
+ * other room's is 40 narrower on each side. The rooms are 5000 apart. */
+#define WAY(x0, x1, y, z, num)  { { { x0, y, z }, { x1, y, z }, { x1, y, (z) + 900 }, { x0, y, (z) + 900 } }, num, NULL }
+#define SILL(x0, x1, y, z)      { { { x0, y, (z) - 300 }, { x1, y, (z) - 300 }, { x1, y, z }, { x0, y, z } }, 0, NULL }
+
+static const Piece4 wide_piece[] = { SILL(100, 1100, 700, 0), WAY(100, 1100, 700, 0, 5), WAY(100, 1100, 3000, 0, 6) };
+static const Piece4 narrow_piece[] = { SILL(5140, 6060, 900, 10), WAY(5140, 6060, 900, 10, 8) };
+static const SmallRoom wide = { "wide", 1, wide_piece, COUNT(wide_piece), NULL, 0, 0, 0 };
+static const SmallRoom narrow = { "narrow", 2, narrow_piece, COUNT(narrow_piece), NULL, 0, 0, 0 };
+static const short shift[3] = { -5000, -200, -10 };
+
+static void corner(Drm *d, long face, int k, int at[3])
+{
+    long v = ptr(d, T(d) + T_VERTICES) + g16(d, face + k * 2) * VERTEX_SIZE;
+    int i;
+
+    for (i = 0; i < 3; i++)
+    {
+        at[i] = g16(d, v + i * 2);
+    }
+}
+
+/* the direction of a face along y: its corners' and its normal's */
+static void looks(Drm *d, long face, int *corners, int *normal)
+{
+    int at[3][3], k, index = g16(d, face + 8);
+
+    for (k = 0; k < 3; k++)
+    {
+        corner(d, face, k, at[k]);
+    }
+
+    *corners = ((long)(at[1][2] - at[0][2]) * (at[2][0] - at[0][0]) - (long)(at[1][0] - at[0][0]) * (at[2][2] - at[0][2]) > 0) ? 1 : -1;
+    k = g16(d, ptr(d, T(d) + T_NORMALS) + abs(index) * 6 + 2);
+    *normal = (abs(k) < 4000) ? 0 : ((k > 0) == (index > 0)) ? 1 : -1;
+}
+
+static void test_doorways(void)
+{
+    Drm d, from;
+    long face, leaf, portal;
+    int at[3], i, k, a, b, c;
+
+    scenario = "the rim goes to the other room's";
+    small_room(&d, &wide);
+    small_room(&from, &narrow);
+    CHECK(!fit_rim(&d, 7, &from, shift, 60) && !fit_rim(&d, 5, &from, shift, 30));      /* no such doorway, too far */
+    CHECK(fit_rim(&d, 5, &from, shift, 60));
+
+    for (i = 0; i < 6; i++)
+    {
+        corner(&d, ptr(&d, T(&d) + T_FACES) + (i / 3) * FACE_SIZE, i % 3, at);
+        CHECK((at[2] == 0) ? ((at[0] == 140) || (at[0] == 1060)) : ((at[2] == -300) && ((at[0] == 100) || (at[0] == 1100))));
+    }
+
+    looks(&d, ptr(&d, T(&d) + T_FACES), &a, &b);
+    CHECK((b != 0) && (a == b));
+    p16(&d, ptr(&d, T(&d) + T_FACES), 30000);       /* a corner that is not there */
+    fit_rim(&d, 5, &from, shift, 60);
+    drm_free(&d);
+
+    scenario = "the doorway gets the other one's shape";
+    small_room(&d, &wide);
+    CHECK(!fit_doorway(&d, 7, 9, &from, 8, shift) && !fit_doorway(&d, 5, 9, &from, 7, shift));
+    CHECK(fit_doorway(&d, 5, 9, &from, 8, shift) && !d.bad);
+    CHECK((signal_face(&d, 5) == 0) && (signal_face(&d, 6) != 0) && ((face = signal_face(&d, 9)) != 0));
+    leaf = signal_leaf(&d);
+
+    for (i = 0; i < 6; i++)
+    {
+        corner(&d, face + (i / 3) * FACE_SIZE, i % 3, at);
+        CHECK(((at[0] == 140) || (at[0] == 1060)) && (at[1] == 700) && ((at[2] == 0) || (at[2] == 900)));
+
+        for (k = 0; k < 3; k++)
+        {
+            CHECK((g16(&d, leaf + 0x10 + k * 2) <= at[k]) && (g16(&d, leaf + 0x16 + k * 2) >= at[k]));
+        }
+    }
+
+    for (i = 0; i < 2; i++)                         /* it is seen from this side */
+    {
+        looks(&d, face + i * FACE_SIZE, &a, &b);
+        looks(&from, signal_face(&from, 8) + i * FACE_SIZE, &c, &k);
+        CHECK((a == -c) && (a == b));
+    }
+
+    portal = ptr(&d, T(&d) + T_PORTALS) + 4;
+    CHECK((g32(&d, portal + 0x10) == 9) && (g16(&d, portal + 0x18) == 140) && (g16(&d, portal + 0x20) == 1060) &&
+          (g16(&d, portal + 0x1A) == 700) && (g16(&d, portal + 0x24) == 900));
+    CHECK(g32(&d, ptr(&d, T(&d) + T_SIGNALS) + g16(&d, face + 10) + 12) == 9);
+    drm_free(&d);
+
+    scenario = "a dead trigger gets a number";
+    {
+        static const short there[3] = { 1100, 3000, 900 }, nowhere[3] = { 1100, 3000, 901 };
+
+        small_room(&d, &wide);
+        face = signal_face(&d, 6);
+        p16(&d, face + 10, -1);
+        p16(&d, face + FACE_SIZE + 10, -1);
+        CHECK((signal_face(&d, 6) == 0) && !number_trigger(&d, nowhere, 6) && number_trigger(&d, there, 77));
+        CHECK((signal_face(&d, 77) == ptr(&d, T(&d) + T_FACES) + 4 * FACE_SIZE) && (signal_face(&d, 5) != 0));
+        CHECK(link_doorway(&d, 77, "narrow", 8) && (g32(&d, ptr(&d, T(&d) + T_PORTALS)) == 3));
+        CHECK(!number_trigger(&d, there, 78));      /* it has one now */
+    }
+
+    drm_free(&d);
+    drm_free(&from);
+}
+
+/* A room's block starts as another one's. Its own picture goes to a new place there. */
+static void test_base(void)
+{
+    static unsigned char image[2][CRM_SIZE];
+    static const ImageMove move[] = { { 0, 0, 64, 64, 0, 0, 100, 64, 32, 16, 101, 2, 2 } };
+    const unsigned short *block = (const unsigned short *)(image[1] + CRM_HEADER);
+    LinkRoom room[2] = { { NULL, image[0], 0, 0, NULL }, { NULL, image[1], 0, 1, image[0] } };
+    unsigned char *entry, first[ENTRY_SIZE];
+    Drm d;
+    int x, y;
+
+    scenario = "a block starts as another room's";
+    small_room(&d, &wide);
+
+    for (entry = d.body + ptr(&d, T(&d) + T_TEXSTART); entry < d.body + ptr(&d, T(&d) + T_TEXEND); entry += ENTRY_SIZE)
+    {
+        entry[2] = BLOCK_W >> 4;                /* its colours at (0, 100), its picture at (0, 0) */
+        entry[3] = 100 >> 2;
+        entry[6] = 8;
+    }
+
+    room[1].level = &d;
+    memset(image[0], 0x11, CRM_SIZE);
+    memset(image[1], 0x22, CRM_SIZE);
+    memcpy(first, d.body + ptr(&d, T(&d) + T_TEXSTART), ENTRY_SIZE);
+    CHECK(move_images(room, 2, move, 1));
+
+    for (y = 0; y < BLOCK_H; y++)
+    {
+        for (x = 0; x < BLOCK_W; x++)
+        {
+            int word = block[y * BLOCK_W + x], moved = (x >= 64) && (x < 80) && (y >= 32) && (y < 96);
+
+            CHECK(moved ? (block[101 * BLOCK_W + 16 + (word & 15)] == 0x2222) : ((word == 0x1111) || ((y == 101) && (x >= 16) && (x < 32))));
+        }
+    }
+
+    CHECK((image[1][0] == 0x22) && (image[0][CRM_HEADER + (32 * BLOCK_W + 64) * 2] == 0x11));
+    memcpy(d.body + ptr(&d, T(&d) + T_TEXSTART), first, ENTRY_SIZE);
+    CHECK(!move_images(room, 2, move, 1));      /* the other two pictures are not in the table now, and would be lost */
+    drm_free(&d);
+}
+
+/* --- the two ways --- */
+
+static const char *lost, *wrong;                    /* a file that is not there, and a way that refuses */
+static int served;
+
+static const char *change(Drm *level, LinkRoom *room, const char *name)
+{
+    if ((wrong != NULL) && (strcmp(wrong, name) == 0))
+    {
+        return "a door is not as expected";
+    }
+
+    CHECK((room[0].level == &level[0]) && (room[0].image != NULL) && (room[1].level == NULL) && (room[1].image != NULL));
+    p32(&level[0], L_UNIT_ID, 1234);
+
+    if (strcmp(name, "second") == 0)
+    {
+        name_music(&level[0], "own");
+    }
+
+    return NULL;
+}
+
+static const char *change_first(Drm *level, LinkRoom *room, Bank *sounds) { (void)sounds; return change(level, room, "first"); }
+static const char *change_second(Drm *level, LinkRoom *room, Bank *sounds) { (void)sounds; return change(level, room, "second"); }
+
+const Route oracle_route =
+{
+    { { "one1", NULL, NULL, NEW_LEVEL | NEW_BLOCK, "uw" }, { "two1", NULL, NULL, NEW_BLOCK }, { "three1", NULL, NULL, READ_LEVEL } }, 3, change_first
+};
+const Route smokestack_route =
+{
+    { { "four1", NULL, NULL, NEW_LEVEL | NEW_BLOCK, "ml" }, { "five1", NULL, NULL, NEW_BLOCK }, { "door", "door2", NULL, NEW_LEVEL } }, 3, change_second
+};
+
+static unsigned char *give(void *ctx, const char *build, const char *path, long *size)
+{
+    unsigned char *data = NULL;
+    Drm d;
+
+    (void)ctx;
+    CHECK(build == NULL);
+
+    if ((lost != NULL) && (strstr(path, lost) != NULL))
+    {
+        return NULL;
+    }
+
+    if (strstr(path, ".crm") != NULL)
+    {
+        *size = CRM_SIZE;
+        return (unsigned char *)calloc(1, CRM_SIZE);
+    }
+
+    small_room(&d, &wide);
+    data = drm_save(&d, size);
+    drm_free(&d);
+
+    return data;
+}
+
+static void take(void *ctx, const char *path, const unsigned char *data, long size)
+{
+    static const char *const want[] =
+    {
+        "\\kain2\\area\\one\\bin\\one1.drm", "\\kain2\\area\\one\\bin\\one1.crm", "\\kain2\\area\\two\\bin\\two1.crm",
+        "\\kain2\\area\\four\\bin\\four1.drm", "\\kain2\\area\\four\\bin\\four1.crm", "\\kain2\\area\\five\\bin\\five1.crm",
+        "\\kain2\\object\\door2\\door2.drm"
+    };
+    Drm d;
+
+    (void)ctx;
+    CHECK((served < COUNT(want)) && (strcmp(path, want[served]) == 0));
+
+    if ((strstr(path, "one1.drm") != NULL) || (strstr(path, "four1.drm") != NULL))
+    {
+        CHECK(drm_load(&d, data, size) && (g32(&d, L_UNIT_ID) == 1234));
+        CHECK(strcmp((char *)d.body + ptr(&d, 0xF4), (served == 0) ? "uw" : "ow") == 0);     /* a room's own music stays */
+        drm_free(&d);
+    }
+
+    served++;
+}
+
+static void test_routes(void)
+{
+    static const char *const file[] = { "one1.drm", "two1.crm", "three1.drm", "four1.crm", "five1.crm", "door.drm" };
+    char report[200];
+    int i;
+
+    scenario = "both ways are served";
+    CHECK(uncut_routes(give, take, NULL, report, sizeof(report)) && (served == 7));
+
+    for (i = 0; i < COUNT(file); i++)
+    {
+        char name[16];
+
+        scenario = file[i];         /* it is missing: nothing is served, also of the way that has all of its files */
+        served = 0;
+        lost = file[i];
+        snprintf(name, sizeof(name), "%.*s", (int)strcspn(file[i], "."), file[i]);
+        CHECK(!uncut_routes(give, take, NULL, report, sizeof(report)) && (served == 0));
+        CHECK((strncmp(report, name, strlen(name)) == 0) && (strstr(report, "is missing") != NULL));
+    }
+
+    lost = NULL;
+    scenario = "the second way refuses";
+    wrong = "second";
+    CHECK(!uncut_routes(give, take, NULL, report, sizeof(report)) && (served == 0));
+    CHECK(strcmp(report, "a door is not as expected") == 0);
+    wrong = NULL;
+}
+
+/* a February block has fewer columns */
+static void test_block(void)
+{
+    enum { COLUMNS = 480 };
+    File block;
+    int i, x;
+
+    scenario = "a narrow block becomes a whole one";
+
+    for (i = 0; i < 2; i++)
+    {
+        block.size = CRM_HEADER + COLUMNS * BLOCK_H * 2 - i * 2;
+        block.data = (unsigned char *)calloc(1, block.size + 2);
+        block.data[28] = COLUMNS & 255;
+        block.data[29] = COLUMNS >> 8;
+        block.data[33] = BLOCK_H >> 8;
+
+        for (x = 0; x < COLUMNS * BLOCK_H; x++)
+        {
+            block.data[CRM_HEADER + x * 2] = 1 + x % COLUMNS % 100;
+            block.data[CRM_HEADER + x * 2 + 1 - ((i == 1) && (x == COLUMNS * BLOCK_H - 1))] = 1 + x / COLUMNS % 100;
+        }
+
+        CHECK(widen_block(&block) == (i == 0));     /* the second one is cut */
+        free((i == 1) ? block.data : NULL);
+
+        for (x = 0; (i == 0) && (x < BLOCK_W * BLOCK_H); x++)
+        {
+            int column = x % BLOCK_W, line = x / BLOCK_W;
+
+            CHECK(block.data[CRM_HEADER + x * 2] == ((column < COLUMNS) ? 1 + column % 100 : 0));
+            CHECK(block.data[CRM_HEADER + x * 2 + 1] == ((column < COLUMNS) ? 1 + line % 100 : 0));
+        }
+
+        if (i == 0)
+        {
+            CHECK((block.size == CRM_SIZE) && (header_word(&block, 28) == BLOCK_W));
+            free(block.data);
+        }
+    }
+}
+
+int main(void)
+{
+    test_doorways();
+    test_base();
+    test_routes();
+    test_block();
+    puts("PASS link");
+
+    return 0;
+}

@@ -58,7 +58,12 @@ long append(Drm *d, long n);
 /* `n` zero bytes at `at` (a multiple of 4). Pointers to `at` or after follow */
 void insert(Drm *d, long at, long n);
 
-/* the list of 2-byte entries at the pointer `field`, from `oldBytes` to `newBytes`: its new place */
+/* `n` bytes of `s` at `from` copied to the end of `d`: their offset */
+long copy_in(Drm *d, Drm *s, long from, long n);
+
+/* The list at the pointer `field` goes to the end of the body and grows from
+ * `oldBytes` to `newBytes`: its new place. The caller adds the relocations of a
+ * list of pointers. */
 long move_to_end(Drm *d, long field, long oldBytes, long newBytes);
 
 /* a 16-byte name field */

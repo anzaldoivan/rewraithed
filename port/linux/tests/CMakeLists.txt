@@ -4,6 +4,13 @@ target_include_directories(test_memory PRIVATE "${PORT_DIR}/include")
 target_link_libraries(test_memory PRIVATE winhttp)
 add_test(NAME memory COMMAND ${PORT_TEST_RUNNER} $<TARGET_FILE:test_memory>)
 
+add_executable(test_proto_disc "${PORT_DIR}/tests/proto_disc/proto_disc.c" "${PORT_DIR}/shared/proto_disc.c")
+target_compile_options(test_proto_disc PRIVATE -UNDEBUG "SHELL:-include '${LINUX_DIR}/include/port/linux_crt.h'")
+target_compile_definitions(test_proto_disc PRIVATE PORT_NATIVE)
+target_include_directories(test_proto_disc PRIVATE "${PORT_DIR}/shared")
+target_link_libraries(test_proto_disc PRIVATE psycross winhttp)
+add_test(NAME proto_disc COMMAND ${PORT_TEST_RUNNER} $<TARGET_FILE:test_proto_disc>)
+
 add_test(NAME launcher COMMAND "${CMAKE_BINARY_DIR}/launcher/test_launcher")
 set_tests_properties(launcher PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;SDL_VIDEODRIVER=dummy")
 
@@ -61,13 +68,13 @@ if(TARGET rewraithed-jly14)
         target_link_options(test_spirit_glyph_${variant} PRIVATE -Wl,--wrap=_FX_BuildSplinters
             -Wl,--wrap=MON_MonsterGlow -Wl,--wrap=FX_DoInstanceTwoSegmentGlow)
         game_regression(spirit_cast_anim_${variant} ${game_target}
-            "${PORT_DIR}/tests/glyphs/spirit_cast_anim.c" "uncut_spirit_cast;LOAD3D;RESOLVE;ANIMG2;ANMG2ILF;POOLMMG2")
+            "${PORT_DIR}/tests/glyphs/spirit_cast_anim.c" "uncut_spirit_cast;uncut_forges;uncut_script;LOAD3D;RESOLVE;ANIMG2;ANMG2ILF;POOLMMG2")
         target_include_directories(test_spirit_cast_anim_${variant} PRIVATE "${PORT_DIR}/src")
         game_regression(kain2_chrono_${variant} ${game_target}
             "${PORT_DIR}/tests/kain2/kain2_chrono.c" "uncut_kain2;uncut_script;uncut_forges;EVENT;LOAD3D;RESOLVE;SPLINE")
         target_include_directories(test_kain2_chrono_${variant} PRIVATE "${PORT_DIR}/src")
         game_regression(turel_scene_${variant} ${game_target}
-            "${PORT_DIR}/tests/turel/turel_scene.c" "uncut_turel_scene;uncut_turel_water;uncut_script;uncut_forges;EVENT;LOAD3D;RESOLVE;SPLINE")
+            "${PORT_DIR}/tests/turel/turel_scene.c" "uncut_turel_scene;uncut_turel_water;uncut_link;lost_levels;uncut_script;uncut_forges;EVENT;LOAD3D;RESOLVE;SPLINE")
         target_include_directories(test_turel_scene_${variant} PRIVATE "${PORT_DIR}/src")
         game_regression(turel_route_${variant} ${game_target}
             "${PORT_DIR}/tests/turel/turel_route.c" "uncut_turel_route;MATH3D")
@@ -96,6 +103,26 @@ if(TARGET rewraithed-jly14)
         target_include_directories(test_lair_retreat_${variant} PRIVATE "${PORT_DIR}/src")
         # the modules name functions of others, which the test does not call
         target_link_options(test_lair_retreat_${variant} PRIVATE -Wl,--unresolved-symbols=ignore-all)
+        game_regression(possession_${variant} ${game_target}
+            "${PORT_DIR}/tests/possession/possession.c" "uncut_possession;EVENT;MATH3D;PHYSOBS")
+        # the modules name functions of others, which the test does not call
+        target_link_options(test_possession_${variant} PRIVATE -Wl,--unresolved-symbols=ignore-all)
+        game_regression(monster_clip_${variant} ${game_target}
+            "${PORT_DIR}/tests/monster_clip/monster_clip.c" "uncut_monster_clip;uncut_spirit_cast;uncut_forges;LOAD3D;RESOLVE;MONLIB")
+        target_include_directories(test_monster_clip_${variant} PRIVATE "${PORT_DIR}/src")
+        # the modules name functions of others, which the test does not call
+        target_link_options(test_monster_clip_${variant} PRIVATE -Wl,--unresolved-symbols=ignore-all)
+        # link.c, smokestack.c and oracle_route.c include the file that they test
+        foreach(route "link|proto_convert" "morlock_caves|uncut_morlock_caves" "smokestack|uncut_morlock_caves" "oracle_route|uncut_morlock_caves"
+                "morlock_water|uncut_morlock_water|EVENT|LOAD3D|PIPE3D|RESOLVE|SAVEINFO|SPLINE")
+            string(REPLACE "|" ";" route "${route}")
+            list(POP_FRONT route name)
+            game_regression(${name}_${variant} ${game_target}
+                "${PORT_DIR}/tests/${name}/${name}.c" "${route};uncut_link;uncut_script;uncut_forges;lost_levels")
+            target_include_directories(test_${name}_${variant} PRIVATE "${PORT_DIR}/src")
+            # the modules name functions of others, which the test does not call
+            target_link_options(test_${name}_${variant} PRIVATE -Wl,--unresolved-symbols=ignore-all)
+        endforeach()
         game_regression(lost_music_${variant} ${game_target}
             "${PORT_DIR}/tests/lost_music/lost_music.c" "uncut_lost_music;uncut_forges;LOAD3D;RESOLVE;SOUND")
         target_include_directories(test_lost_music_${variant} PRIVATE "${PORT_DIR}/src")

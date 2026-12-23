@@ -19,4 +19,20 @@
 int uncut_spirit_cast_anim(UncutReadFile readMain, UncutReadFile readApril, UncutAddFile add, void *ctx,
                            char *report, size_t reportSize);
 
+/* --- a keylist of another build (uncut_monster_clip.c) --- */
+
+#define NUM_ANIMS       0x0A    /* Object */
+#define KEYLIST_FX      0x10    /* G2AnimKeylist */
+
+/* 1 if the first models of the two objects have the same number of segments */
+int same_skeleton(Drm *a, Drm *b);
+
+/* Keylist `id` of the object `from` goes to the end of `d`. Returns its place, or
+ * 0 if a section is outside it or a pointer from elsewhere points into it. Its
+ * events stay behind. KEYLIST_FX has their place in `from`, or 0. */
+long copy_keylist(Drm *d, Drm *from, int id);
+
+/* the keylist at `keylist` joins the object's list: its ID */
+int list_keylist(Drm *d, long keylist);
+
 #endif
