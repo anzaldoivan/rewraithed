@@ -1,7 +1,7 @@
 /* uncut_link.c: doorways that get another room's shape, and uncut_routes.c,
  * which is included with two small ways of the test's own. */
 #include "../../src/uncut_routes.c"
-#include "../routes/small_room.h"
+#include "../common/small_room.h"
 
 #include <math.h>
 

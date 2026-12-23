@@ -2,8 +2,8 @@
  * the health upgrade and the table of textures. The file is included, for its
  * static functions. */
 #include "../../src/uncut_oracle_route.c"
-#include "../routes/small_room.h"
-#include "../routes/image_moves.h"
+#include "../common/small_room.h"
+#include "../common/image_moves.h"
 
 #include <math.h>
 #include <stdio.h>

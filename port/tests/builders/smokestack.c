@@ -1,8 +1,8 @@
 /* uncut_smokestack.c: the canyon's door, its script and its place for each
  * texture. The file is included, for its static functions and its table. */
 #include "../../src/uncut_smokestack.c"
-#include "../routes/small_room.h"
-#include "../routes/image_moves.h"
+#include "../common/small_room.h"
+#include "../common/image_moves.h"
 
 #include <stdio.h>
 

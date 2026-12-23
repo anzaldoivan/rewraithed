@@ -30,6 +30,6 @@ qt_add_resources(rewraithed-launcher launcher_art PREFIX "/" BASE "${PORT_DIR}/.
     FILES "${PORT_DIR}/../art/rewraithed-launcher.ico")
 
 if(BUILD_TESTING)
-    add_executable(test_launcher ../tests/launcher/launcher.cpp)
+    add_executable(test_launcher ../../tests/launcher/launcher.cpp)
     target_link_libraries(test_launcher PRIVATE launcher_qt)
 endif()

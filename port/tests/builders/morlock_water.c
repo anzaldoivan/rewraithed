@@ -4,7 +4,7 @@
  * scripts run in EVENT.c, and SAVEINFO.c saves and restores it in the game's
  * order (STREAM_FinishLoad). */
 #include "uncut_routes.h"
-#include "../routes/small_room.h"
+#include "../common/small_room.h"
 #include "Game/CAMERA.h"
 #include "Game/GAMELOOP.h"
 #include "Game/INSTANCE.h"

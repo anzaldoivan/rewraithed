@@ -89,6 +89,6 @@ function(linux_targets)
         INSTALL_COMMAND ""
     )
     if(BUILD_TESTING)
-        add_subdirectory(port/linux/tests)
+        add_subdirectory(port/tests)
     endif()
 endfunction()

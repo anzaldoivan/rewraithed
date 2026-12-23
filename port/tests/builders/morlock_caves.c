@@ -2,7 +2,7 @@
  * room in the place of the disc's. The rooms are small ones of the test's own,
  * with the doorways and objects that the builder looks for. */
 #include "uncut_routes.h"
-#include "../routes/small_room.h"
+#include "../common/small_room.h"
 
 #include <stdio.h>
 #include <stdlib.h>
