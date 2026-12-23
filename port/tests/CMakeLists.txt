@@ -17,7 +17,7 @@ set_tests_properties(launcher PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM
 # game_regression(<name> <source> "<game modules>" [SOURCES <file>...] [WRAP <function>...] [HASM] [PARTIAL] [RETAIL])
 # Recompile the selected modules of each game with a trap on unhandled zero divisors.
 # HASM: link the game's assembly. PARTIAL: the modules name functions of others, which the test does not call.
-# RETAIL: no July test.
+# RETAIL: no July test, as -uncut needs the retail game.
 function(game_regression name source modules)
     cmake_parse_arguments(PARSE_ARGV 3 arg "HASM;PARTIAL;RETAIL" "" "SOURCES;WRAP")
     set(variants retail jly14)
@@ -81,24 +81,24 @@ if(TARGET rewraithed-jly14)
 
     # the port's files that make level files
     set(room_modules "uncut_link;uncut_script;uncut_forges;lost_levels")
-    game_regression(kain2_chrono builders/kain2_chrono.c "uncut_kain2;uncut_script;uncut_forges;EVENT;LOAD3D;RESOLVE;SPLINE")
+    game_regression(kain2_chrono builders/kain2_chrono.c "uncut_kain2;uncut_script;uncut_forges;EVENT;LOAD3D;RESOLVE;SPLINE" RETAIL)
     game_regression(turel_scene builders/turel_scene.c
-        "uncut_turel_scene;uncut_turel_water;${room_modules};EVENT;LOAD3D;RESOLVE;SPLINE")
+        "uncut_turel_scene;uncut_turel_water;${room_modules};EVENT;LOAD3D;RESOLVE;SPLINE" RETAIL)
     game_regression(lair_retreat builders/lair_retreat.c
-        "uncut_lair_retreat;${room_modules};COLLIDE;EVENT;LOAD3D;RESOLVE;SIGNAL;SPLINE" PARTIAL)
+        "uncut_lair_retreat;${room_modules};COLLIDE;EVENT;LOAD3D;RESOLVE;SIGNAL;SPLINE" RETAIL PARTIAL)
     # link.c, smokestack.c and oracle_route.c include the file that they test
-    game_regression(link builders/link.c "proto_convert;${room_modules}")
-    game_regression(smokestack builders/smokestack.c "uncut_morlock_caves;${room_modules}")
-    game_regression(oracle_route builders/oracle_route.c "uncut_morlock_caves;${room_modules}")
-    game_regression(morlock_caves builders/morlock_caves.c "uncut_morlock_caves;${room_modules}")
+    game_regression(link builders/link.c "proto_convert;${room_modules}" RETAIL)
+    game_regression(smokestack builders/smokestack.c "uncut_morlock_caves;${room_modules}" RETAIL)
+    game_regression(oracle_route builders/oracle_route.c "uncut_morlock_caves;${room_modules}" RETAIL)
+    game_regression(morlock_caves builders/morlock_caves.c "uncut_morlock_caves;${room_modules}" RETAIL)
     game_regression(morlock_water builders/morlock_water.c
-        "uncut_morlock_water;${room_modules};EVENT;LOAD3D;PIPE3D;RESOLVE;SAVEINFO;SPLINE" PARTIAL)
-    game_regression(lost_music builders/lost_music.c "uncut_lost_music;uncut_forges;LOAD3D;RESOLVE;SOUND" PARTIAL
+        "uncut_morlock_water;${room_modules};EVENT;LOAD3D;PIPE3D;RESOLVE;SAVEINFO;SPLINE" RETAIL PARTIAL)
+    game_regression(lost_music builders/lost_music.c "uncut_lost_music;uncut_forges;LOAD3D;RESOLVE;SOUND" RETAIL PARTIAL
         WRAP LOAD_DoesFileExist)
     game_regression(spirit_cast_anim builders/spirit_cast_anim.c
-        "uncut_spirit_cast;uncut_forges;uncut_script;LOAD3D;RESOLVE;ANIMG2;ANMG2ILF;POOLMMG2")
+        "uncut_spirit_cast;uncut_forges;uncut_script;LOAD3D;RESOLVE;ANIMG2;ANMG2ILF;POOLMMG2" RETAIL)
     game_regression(monster_clip builders/monster_clip.c
-        "uncut_monster_clip;uncut_spirit_cast;uncut_forges;LOAD3D;RESOLVE;MONLIB")
+        "uncut_monster_clip;uncut_spirit_cast;uncut_forges;LOAD3D;RESOLVE;MONLIB" RETAIL)
 
     # all builders with the player's own files (REWRAITHED_TEST_FILES), or skipped
     game_regression(disc disc/disc.c
@@ -106,20 +106,20 @@ if(TARGET rewraithed-jly14)
     set_tests_properties(disc_retail PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 
     # code that runs in play
-    game_regression(turel_boss game/turel_boss.c "uncut_turel;MONAPI;MONTABLE;REAVER;MATH3D;STATE;ANIMG2;POOLMMG2"
+    game_regression(turel_boss game/turel_boss.c "uncut_turel;MONAPI;MONTABLE;REAVER;MATH3D;STATE;ANIMG2;POOLMMG2" RETAIL
         WRAP MonsterMessage MonsterCollide MonsterQuery MonsterProcess port_psx_rand
             G2EmulationInstanceQueryPassedFrame G2EmulationInstanceSwitchAnimationAlpha
             G2EmulationInstanceSetAnimSpeed G2EmulationInstanceQueryAnimation G2EmulationInstanceQueryFrame)
-    game_regression(turel_bolt game/turel_bolt.c "uncut_turel;COLLIDE;PHYSOBS;PHYSICS;REAVER;MATH3D;STATE" HASM PARTIAL
+    game_regression(turel_bolt game/turel_bolt.c "uncut_turel;COLLIDE;PHYSOBS;PHYSICS;REAVER;MATH3D;STATE" RETAIL HASM PARTIAL
         WRAP G2EmulationInstanceQueryPassedFrame G2EmulationInstanceSetAnimation G2EmulationInstanceSetMode)
     game_regression(turel_evade game/turel_evade.c
-        "uncut_turel;uncut_turel_route;MONAPI;MONLIB;MONSTER;MATH3D;PHYSICS;STATE;ANIMG2;INSTNCG2;POOLMMG2;QUATVM;TIMERG2;VM"
+        "uncut_turel;uncut_turel_route;MONAPI;MONLIB;MONSTER;MATH3D;PHYSICS;STATE;ANIMG2;INSTNCG2;POOLMMG2;QUATVM;TIMERG2;VM" RETAIL
         HASM PARTIAL)
-    game_regression(turel_route game/turel_route.c "uncut_turel_route;MATH3D")
+    game_regression(turel_route game/turel_route.c "uncut_turel_route;MATH3D" RETAIL)
     game_regression(spirit_glyph game/spirit_glyph.c
         "uncut_spirit;GLYPH;FX;COLLIDE;MONLIB;MONSTER;HUMAN;SOUL;ANIMG2;ANMG2ILF;MATH3D;STATE;POOLMMG2;aluka"
         WRAP _FX_BuildSplinters MON_MonsterGlow FX_DoInstanceTwoSegmentGlow)
-    game_regression(possession game/possession.c "uncut_possession;EVENT;MATH3D;PHYSOBS" PARTIAL)
+    game_regression(possession game/possession.c "uncut_possession;EVENT;MATH3D;PHYSOBS" RETAIL PARTIAL)
     game_regression(daylight game/daylight.c
         "uncut_daylight;GAMELOOP;STREAM;MONLIB;RAZIEL;RAZLIB;SOUND;AADLIB;SAVEINFO;VM;warpgate_hooks" HASM PARTIAL)
     game_regression(warp_gates game/warp_gates.c "warpgate_hooks;STREAM")
