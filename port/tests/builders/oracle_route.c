@@ -2,20 +2,11 @@
  * the health upgrade and the table of textures. The file is included, for its
  * static functions. */
 #include "../../src/uncut_oracle_route.c"
+#include "../common/check.h"
 #include "../common/small_room.h"
 #include "../common/image_moves.h"
 
 #include <math.h>
-#include <stdio.h>
-
-static const char *scenario;
-
-#define CHECK(expr) do { \
-    if (!(expr)) { \
-        fprintf(stderr, "%s (%d): %s\n", scenario, __LINE__, #expr); \
-        abort(); \
-    } \
-} while (0)
 
 /* --- the wall around the entrance --- */
 

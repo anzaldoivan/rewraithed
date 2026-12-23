@@ -1,5 +1,4 @@
-/* The checks of the tests that build level files, and the scenario that a
- * failed one names. */
+/* The checks of a test, and the scenario that a failed one names. */
 #ifndef REWRAITHED_TEST_CHECK_H
 #define REWRAITHED_TEST_CHECK_H
 

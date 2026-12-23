@@ -5,53 +5,28 @@
  * through the game's loader (LOAD_RelocBinaryData), then the new keylist's
  * events through the game's animation code (G2AnimSection_AdvanceOverInterval). */
 #include "uncut_spirit_cast.h"
+#include "../common/level_image.h"
 #include "Game/LOAD3D.h"
 #include "Game/G2/ANIMG2.h"
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-#ifdef VERSION_RETAIL
-#define VARIANT "retail"
-#else
-#define VARIANT "jly14"
-#endif
-
-static const char *scenario;
-
-#define CHECK(expr) do { \
-    if (!(expr)) { \
-        fprintf(stderr, "%s %s (%d): %s\n", VARIANT, scenario, __LINE__, #expr); \
-        abort(); \
-    } \
-} while (0)
-
-_Static_assert(sizeof(void *) == 4, "game object ABI must be 32-bit");
-
 enum
 {
-    MAX_BODY = 65536,
-    MAX_RELOCS = 4096,
     DISC_ANIMS = 230,
     APRIL_ANIMS = 194,
     SEGMENTS = 66,
 };
 
-/* a .drm's body and the offsets of its pointers */
-typedef struct
-{
-    unsigned char body[MAX_BODY];
-    long size;
-    long relocs[MAX_RELOCS];
-    int count;
-    long keylist;        /* the cast keylist (179 or 117) */
-    long sections[3];    /* its sections' data, and the size of each */
-    long sectionSize[3];
-} Image;
-
 static Image disc;
 static Image april;
+
+/* the cast keylist (179 or 117) of the image that was made last, its sections' data, and the size of each */
+static struct
+{
+    long keylist;
+    long sections[3];
+    long sectionSize[3];
+} last;
+
 static int april_present;
 
 static struct
@@ -61,49 +36,23 @@ static struct
     int calls;
 } added;
 
-static void put16(unsigned char *p, unsigned int v)
-{
-    p[0] = (unsigned char)v;
-    p[1] = (unsigned char)(v >> 8);
-}
-
-static void put32(unsigned char *p, unsigned long v)
-{
-    put16(p, (unsigned int)v);
-    put16(p + 2, (unsigned int)(v >> 16));
-}
-
-static unsigned long get32(const unsigned char *p)
-{
-    return (unsigned long)p[0] | ((unsigned long)p[1] << 8) | ((unsigned long)p[2] << 16) | ((unsigned long)p[3] << 24);
-}
-
 /* `size` bytes at the end of the body, 4-aligned, filled with a pattern */
-static long reserve(Image *im, long size, int seed)
+static long pattern(Image *im, long size, int seed)
 {
-    long at = (im->size + 3) & ~3L;
+    long at = reserve(im, size);
 
-    CHECK(at + size <= MAX_BODY);
     for (long i = 0; i < size; i++)
     {
         im->body[at + i] = (unsigned char)(seed + i * 7);
     }
-    im->size = at + size;
     return at;
-}
-
-static void pointer(Image *im, long at, long target)
-{
-    CHECK(im->count < MAX_RELOCS);
-    put32(im->body + at, (unsigned long)target);
-    im->relocs[im->count++] = at;
 }
 
 /* fx list entries: G2AnimFxHeader (size and section, type, keyframe), then
  * an effect (number and modifiers) */
 static long fx_list(Image *im, const unsigned char (*effects)[3], int count)
 {
-    long at = reserve(im, 8 * count + 4, 0);
+    long at = reserve(im, 8 * count + 4);
 
     for (int i = 0; i < count; i++)
     {
@@ -124,7 +73,7 @@ static long fx_list(Image *im, const unsigned char (*effects)[3], int count)
  * each section. A section with no data points at the keylist's end. */
 static long keylist(Image *im, int s0, int keys, int timePerKey, long fx, const long *sizes, int seed, int cast)
 {
-    long at = reserve(im, 0x14 + 3 * 4 + 52, seed);
+    long at = pattern(im, 0x14 + 3 * 4 + 52, seed);
     unsigned char *k = im->body + at;
     long data;
 
@@ -143,12 +92,12 @@ static long keylist(Image *im, int s0, int keys, int timePerKey, long fx, const 
 
     for (int i = 0; i < 3; i++)
     {
-        data = (sizes[i] > 0) ? reserve(im, sizes[i], seed + 31 * i) : im->size;
+        data = (sizes[i] > 0) ? pattern(im, sizes[i], seed + 31 * i) : im->size;
         pointer(im, at + 0x14 + 4 * i, data);
         if (cast)
         {
-            im->sections[i] = data;
-            im->sectionSize[i] = sizes[i];
+            last.sections[i] = data;
+            last.sectionSize[i] = sizes[i];
         }
     }
     return at;
@@ -169,20 +118,19 @@ static void make_image(Image *im, int anims, int castID, int segments, int s0, i
     long object, fx, model, models, before, after, list;
 
     memset(im, 0, sizeof(*im));
-    object = reserve(im, 0x4C, 0);
-    memset(im->body, 0, 0x4C);
+    object = reserve(im, 0x4C);
     fx = fx_list(im, cast, castEvents);
-    model = reserve(im, 0x38, 3);
+    model = pattern(im, 0x38, 3);
     put32(im->body + model + 0x18, (unsigned long)segments);
-    models = reserve(im, 4, 0);
+    models = reserve(im, 4);
     pointer(im, models, model);
     before = keylist(im, 100, 2, 100, fx_list(im, other_fx, 1), other, 11, 0);
-    im->keylist = keylist(im, s0, keys, timePerKey, fx, sizes, 41, 1);
+    last.keylist = keylist(im, s0, keys, timePerKey, fx, sizes, 41, 1);
     after = keylist(im, 100, 2, 100, 0, other, 71, 0);
-    list = reserve(im, 4 * anims, 0);
+    list = reserve(im, 4 * anims);
     for (int i = 0; i < anims; i++)
     {
-        pointer(im, list + 4 * i, (i == castID) ? im->keylist : (i > castID) ? after : before);
+        pointer(im, list + 4 * i, (i == castID) ? last.keylist : (i > castID) ? after : before);
     }
 
     im->body[object + 0x08] = 1;
@@ -209,21 +157,6 @@ static void make_april(void)
     static const long sizes[3] = {672, 1228, 0};
     make_image(&april, APRIL_ANIMS, 117, SEGMENTS, 100, 43, 204, sizes, april_events, 4);
     april_present = 1;
-}
-
-static unsigned char *file_of(const Image *im, long *size)
-{
-    long table = ((im->count + 512) / 512) * 512 * 4;
-    unsigned char *file = calloc(1, (size_t)(table + im->size));
-
-    put32(file, (unsigned long)im->count);
-    for (int i = 0; i < im->count; i++)
-    {
-        put32(file + 4 + 4 * i, (unsigned long)im->relocs[i]);
-    }
-    memcpy(file + table, im->body, (size_t)im->size);
-    *size = table + im->size;
-    return file;
 }
 
 static unsigned char *read_main(void *ctx, const char *path, long *size)
@@ -400,8 +333,8 @@ static void check_events(G2AnimKeylist *k, const Expected *expected, int count)
 }
 
 /* The patched object: the disc's keylists unchanged, one more, and its
- * sections copied byte for byte from `source`. */
-static G2AnimKeylist *check_object(Object *object, intptr_t *buffer, const Image *source, int keys, int timePerKey,
+ * sections copied byte for byte from April's. */
+static G2AnimKeylist *check_object(Object *object, intptr_t *buffer, int keys, int timePerKey,
                                    int s0)
 {
     G2AnimKeylist *k;
@@ -445,11 +378,11 @@ static G2AnimKeylist *check_object(Object *object, intptr_t *buffer, const Image
     k = object->animList[DISC_ANIMS];
     CHECK((char *)k >= (char *)buffer + disc.size);
     CHECK(k->sectionCount == 3 && k->s0TailTime == s0 && k->keyCount == keys && k->timePerKey == timePerKey);
-    CHECK(memcmp((char *)k + 0x14 + 12, source->body + source->keylist + 0x14 + 12, 52) == 0);
+    CHECK(memcmp((char *)k + 0x14 + 12, april.body + last.keylist + 0x14 + 12, 52) == 0);
     for (int i = 0; i < 3; i++)
     {
-        CHECK((char *)k->sectionData[i] - (char *)k == source->sections[i] - source->keylist);
-        CHECK(memcmp(k->sectionData[i], source->body + source->sections[i], (size_t)source->sectionSize[i]) == 0);
+        CHECK((char *)k->sectionData[i] - (char *)k == last.sections[i] - last.keylist);
+        CHECK(memcmp(k->sectionData[i], april.body + last.sections[i], (size_t)last.sectionSize[i]) == 0);
     }
     CHECK((char *)k->fxList > (char *)k && (char *)k->fxList < (char *)object->animList);
     return k;
@@ -468,8 +401,8 @@ static void check_april(void)
     CHECK(strcmp(report, "keylist 230 from the April prototype's keylist 117 (ring at 5800 units)") == 0);
     object = load(&buffer);
     /* the empty last section points at April's keylist 118, which is not copied */
-    CHECK(april.sectionSize[2] == 0 && april.sections[2] == (long)get32(april.body + get32(april.body + 0x10) + 4 * 118));
-    check_events(check_object(object, buffer, &april, 43, 204, 100), april_cast,
+    CHECK(last.sectionSize[2] == 0 && last.sections[2] == (long)get32(april.body + get32(april.body + 0x10) + 4 * 118));
+    check_events(check_object(object, buffer, 43, 204, 100), april_cast,
                  sizeof(april_cast) / sizeof(april_cast[0]));
     free(buffer);
 }
@@ -530,25 +463,25 @@ static void too_many_keylists(void)
 /* a pointer from elsewhere into the middle of the cast keylist's data */
 static void pointer_into_keylist(void)
 {
-    long at = reserve(&april, 4, 0);
-    pointer(&april, at, april.sections[1] + 100);
+    long at = reserve(&april, 4);
+    pointer(&april, at, last.sections[1] + 100);
 }
 
 /* a pointer inside the cast keylist's data */
 static void pointer_in_keylist(void)
 {
-    pointer(&april, april.sections[0] + 8, 0);
+    pointer(&april, last.sections[0] + 8, 0);
 }
 
 static void no_trigger(void)
 {
-    april.body[get32(april.body + april.keylist + 0x10) + 2 * 8 + 4] = 9;
+    april.body[get32(april.body + last.keylist + 0x10) + 2 * 8 + 4] = 9;
 }
 
 /* the events' place is outside the file */
 static void events_outside(void)
 {
-    put32(april.body + april.keylist + 0x10, 0x80000000UL);
+    put32(april.body + last.keylist + 0x10, 0x80000000UL);
 }
 
 static void bad_table(void)

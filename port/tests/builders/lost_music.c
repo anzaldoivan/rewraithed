@@ -6,18 +6,10 @@
 #include "Game/SOUND.h"
 #include "Game/STREAM.h"
 #include "Game/PSX/AADLIB.h"
+#include "../common/check.h"
 
 #include <stddef.h>
-#include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
-
-#define CHECK(expr) do { \
-    if (!(expr)) { \
-        fprintf(stderr, "%s (%d): %s\n", scenario, __LINE__, #expr); \
-        abort(); \
-    } \
-} while (0)
 
 #define TABLE       2048    /* the pointer table of a file with few pointers */
 #define NAME_AT     ((long)((sizeof(Level) + 3) & ~3))
@@ -31,7 +23,6 @@ _Static_assert(offsetof(Level, dynamicMusicName) == 0xF4, "Level");
 GameTracker gameTrackerX;
 extern MusicLoadInfo musicInfo;
 
-static const char *scenario;
 static AadMemoryStruct aad;
 static Instance raziel;
 static Level *current;

@@ -8,20 +8,10 @@
 #include "Game/MONSTER/MONLIB.h"
 
 #include "uncut_monster_clip.h"
+#include "../common/check.h"
 
 #include <stddef.h>
-#include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
-
-static const char *scenario;
-
-#define CHECK(expr) do { \
-    if (!(expr)) { \
-        fprintf(stderr, "%s (%d): %s\n", scenario, __LINE__, #expr); \
-        abort(); \
-    } \
-} while (0)
 
 enum { SEGMENTS = 37, CLIPS = 4, ROWS = 5, EMPTY_ROW = 3, DATA = 40 };
 enum { APRIL_CLIP = 2, APRIL_ROW = 1 };

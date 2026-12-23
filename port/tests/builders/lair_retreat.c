@@ -9,32 +9,9 @@
  * scripts do into a trace. */
 #include "uncut_lair_retreat.h"
 #include "uncut_link.h"
-#include "uncut_script.h"
-#include "Game/CAMERA.h"
+#include "../common/level_image.h"
 #include "Game/COLLIDE.h"
-#include "Game/EVENT.h"
-#include "Game/EXTRA.h"
-#include "Game/INSTANCE.h"
-#include "Game/LOAD3D.h"
-#include "Game/SCRIPT.h"
 #include "Game/SIGNAL.h"
-#include "Game/SPLINE.h"
-#include "Game/STREAM.h"
-
-#include <stdarg.h>
-#include <stddef.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-static const char *scenario;
-
-#define CHECK(expr) do { \
-    if (!(expr)) { \
-        fprintf(stderr, "%s (%d): %s\n", scenario, __LINE__, #expr); \
-        abort(); \
-    } \
-} while (0)
 
 /* the offsets the builder writes at */
 _Static_assert(offsetof(Level, SignalListEnd) == 0xD4 && offsetof(Level, objectNameList) == 0x8C, "Level");
@@ -43,13 +20,6 @@ _Static_assert(sizeof(BSPTree) == 0x24 && offsetof(BSPTree, flags) == 0x12 && of
 _Static_assert(sizeof(BSPLeaf) == 0x30 && sizeof(TFace) == FACE_SIZE && sizeof(TVertex) == VERTEX_SIZE &&
                sizeof(StreamUnitPortal) == PORTAL_SIZE, "Terrain");
 
-GameTracker gameTrackerX;
-Camera theCamera;
-extern STracker StreamTracker;
-void EVENT_Init(void);
-void EVENT_DoProcess(void);
-void EVENT_ProcessEvents(EventPointers *eventPointers, Level *level);
-void EVENT_AddStreamToInstanceList(StreamUnit *stream);
 long COLLIDE_LineWithSignals(SVector *startPoint, SVector *endPoint, MultiSignal **signalList, long maxSignals, Level *level);
 
 /* --- small rooms --- */
@@ -285,7 +255,8 @@ static void make_event(Drm *d, int number, const Thing *thing, int things, const
 #define MOVE_TO(o)      PLAYER, ATTR(ATTR_SETPOSITION), OBJ(o), ATTR(ATTR_POSITION), SET
 #define FLOOR(o, off)   OBJ(o), ATTR(ATTR_NOCOLLIDE), NUM(off), SET
 #define PATH(o, a, n)   OBJ(o), ATTR(ATTR_SPLINE), ATTR(a), NUM(n), SET
-#define FILM(c, t)      CAMERA_TARGET(t), CAMERA_PATH(c), CAMERA_START
+#define CAMERA_TO(a, o) CAMERA(a), OBJ(o), SET
+#define FILM(c, t)      CAMERA_TO(ATTR_SPLINE1, t), CAMERA(ATTR_SMOOTH), NUM(0), SET, CAMERA_TO(ATTR_SPLINE0, c), CAMERA(ATTR_MODE), NUM(5), SET
 #define CONTROL(a)      PLAYER, ATTR(a), END
 
 static void make_fan(void)
@@ -386,7 +357,7 @@ static void make_blocks(void)
     }
 }
 
-static void make_rooms(void)
+static void make_images(void)
 {
     static const Shape shape[LEVELS] =
     {
@@ -470,170 +441,48 @@ static int build(char *report, size_t size)
 
 /* --- the game around the rooms --- */
 
-static Level *levels[LEVELS];
-static Instance raziel, props[4];
-static Object prop_object;
-static InstanceList instance_list;
-static SplineDef spline_def;
-static G2AnimKeylist *no_keylist;
-static int place[3], waited;
-static char trace[4096];
+enum { UNIT_COUNT = LEVELS, INSTANCES = 4 };
 
-/* one line of the trace, after the ticks that passed since the last one */
-static void note(const char *format, ...)
+#include "../common/event_game.h"
+
+static int voice_length(int number)
 {
-    size_t used = strlen(trace);
-    va_list args;
-
-    if (waited > 0)
-    {
-        used += (size_t)snprintf(trace + used, sizeof(trace) - used, "wait %d\n", waited);
-        waited = 0;
-    }
-    va_start(args, format);
-    used += (size_t)vsnprintf(trace + used, sizeof(trace) - used, format, args);
-    va_end(args);
-    CHECK(used + 2 < sizeof(trace));
-    strcat(trace, "\n");
-}
-
-static const char *name_of(Instance *instance)
-{
-    static char name[32];
-
-    snprintf(name, sizeof(name), "%s#%ld", instance->intro->name, instance->intro->intronum);
-    return (instance == &raziel) ? "raziel" : name;
+    (void)number;
+    CHECK(!"a voice");
+    return 0;
 }
 
 /* the floors that carry him: 1 solid, 0 not */
 static const char *floors(void)
 {
-    static char solid[4];
-    int i, k;
+    static char solid[] = " floors 000";
 
-    for (i = 0; i < 3; i++)
+    for (int i = 0; i < levels[LAIR33]->terrain->numBSPTrees; i++)
     {
-        for (k = 0; k < levels[LAIR33]->terrain->numBSPTrees; k++)
-        {
-            BSPTree *tree = &levels[LAIR33]->terrain->BSPTreeArray[k];
+        BSPTree *tree = &levels[LAIR33]->terrain->BSPTreeArray[i];
 
-            if (tree->ID == i + 1)
-            {
-                solid[i] = (tree->flags & 2) ? '0' : '1';
-            }
+        if (tree->ID > 0)
+        {
+            solid[7 + tree->ID] = (tree->flags & 2) ? '0' : '1';
         }
     }
     return solid;
 }
 
-static Intro *room_intro(int room, long id)
-{
-    int i;
-
-    for (i = 0; i < levels[room]->numIntros; i++)
-    {
-        if (levels[room]->introList[i].UniqueID == id)
-        {
-            return &levels[room]->introList[i];
-        }
-    }
-    return NULL;
-}
-
-/* the built rooms, loaded as the game loads a level, and an instance for
- * lair2's blade and each of the three splines */
+/* the built rooms, loaded, with lair2's blade and each of the three splines */
 static void start_game(const char *name)
 {
-    static const struct { int room; long id; } prop[4] = { { LAIR2, 433 }, { LAIR33, 6513 }, { LAIR33, 6514 }, { LAIR33, 6519 } };
-    int room, i;
+    static const Prop prop[INSTANCES] = { { LAIR2, 433 }, { LAIR33, 6513 }, { LAIR33, 6514 }, { LAIR33, 6519 } };
 
     scenario = name;
-    make_rooms();
+    make_images();
     CHECK(build(NULL, 0) == 1);
-    memset(&StreamTracker, 0, sizeof(StreamTracker));
-    memset(&gameTrackerX, 0, sizeof(gameTrackerX));
-    memset(&theCamera, 0, sizeof(theCamera));
-    memset(props, 0, sizeof(props));
-    trace[0] = 0;
-    waited = 0;
-    prop_object.animList = &no_keylist;     /* an object with animations */
-    raziel.object = &prop_object;
-    gameTrackerX.playerInstance = &raziel;
-    gameTrackerX.instanceList = &instance_list;
-    gameTrackerX.timeMult = 4096;
-    EVENT_Init();
-    for (room = 0; room < LEVELS; room++)
+    for (int room = 0; room < LEVELS; room++)
     {
-        intptr_t *data;
-
-        free(levels[room]);
-        data = malloc((size_t)built[room][0].size);
-        memcpy(data, built[room][0].file, (size_t)built[room][0].size);
-        LOAD_RelocBinaryData(data, built[room][0].size);
-        levels[room] = (Level *)data;
-        StreamTracker.StreamList[room].used = 2;
-        StreamTracker.StreamList[room].StreamUnitID = levels[room]->streamUnitID;
-        StreamTracker.StreamList[room].level = levels[room];
-        for (i = 0; i < levels[room]->numIntros; i++)
-        {
-            levels[room]->introList[i].flags |= 0x4000;     /* an intro with no object (LoadLevelObjects) */
-        }
+        load_unit(room, built[room][0].file, built[room][0].size);
     }
-    for (i = 0; i < COUNT(props); i++)
-    {
-        props[i].intro = room_intro(prop[i].room, prop[i].id);
-        CHECK(props[i].intro != NULL);
-        props[i].intro->flags &= ~0x4000;
-        props[i].introUniqueID = prop[i].id;
-        props[i].object = &prop_object;
-        props[i].currentStreamUnitID = levels[prop[i].room]->streamUnitID;
-        props[i].next = (i + 1 < COUNT(props)) ? &props[i + 1] : NULL;
-    }
-    instance_list.first = props;
-    for (room = 0; room < LEVELS; room++)
-    {
-        if (levels[room]->PuzzleInstances != NULL)
-        {
-            EVENT_AddStreamToInstanceList(&StreamTracker.StreamList[room]);
-        }
-    }
-}
-
-static void run(int ticks)
-{
-    int i;
-
-    for (; ticks > 0; ticks--)
-    {
-        EVENT_ProcessEvents(levels[LAIR2]->PuzzleInstances, levels[LAIR2]);
-        EVENT_ProcessEvents(levels[LAIR33]->PuzzleInstances, levels[LAIR33]);
-        EVENT_DoProcess();
-        for (i = 0; i < COUNT(props); i++)
-        {
-            if (props[i].targetFrame != 0)
-            {
-                note("%s to frame %d", name_of(&props[i]), props[i].targetFrame);
-                props[i].targetFrame = 0;
-            }
-        }
-        if (gameTrackerX.wipeTime != 0)
-        {
-            note("wipe %d %d", gameTrackerX.wipeType, gameTrackerX.wipeTime);
-            gameTrackerX.wipeTime = 0;
-        }
-        waited++;
-    }
-}
-
-static void expect(const char *expected)
-{
-    if (strcmp(trace, expected) != 0)
-    {
-        fprintf(stderr, "%s: the trace is\n%s", scenario, trace);
-    }
-    CHECK(strcmp(trace, expected) == 0);
-    trace[0] = 0;
-    waited = 0;
+    start_units(prop);
+    place_note = floors;
 }
 
 /* --- the link --- */
@@ -702,7 +551,7 @@ static void check_triggers(void)
 
 static void check_path(long id, int frame, int x, int y, int z)
 {
-    Spline *path = room_intro(LAIR33, id)->multiSpline->positional;
+    Spline *path = find_intro(LAIR33, id)->multiSpline->positional;
     SVector point;
 
     CHECK((SplineSetDef2FrameNumber(path, &spline_def, (short)frame) == 0) && (SplineGetData(path, &spline_def, &point) != 0));
@@ -738,7 +587,7 @@ static void check_paths(void)
         }
     }
     CHECK(found == 3);
-    CHECK((room_intro(LAIR33, 6522)->rotation.z == 713) && (room_intro(RETREAT6, 6526)->position.z == 3873));
+    CHECK((find_intro(LAIR33, 6522)->rotation.z == 713) && (find_intro(RETREAT6, 6526)->position.z == 3873));
     CHECK(strcmp(levels[LAIR33]->objectNameList, "spldum") == 0);
 }
 
@@ -755,20 +604,20 @@ static void check_ride(void)
 {
     start_game("the ride up");
     cross(400, 100);
-    expect("position 0 0 -11220 floors 100\n"
-           "spldum#1 to frame 77\n"
+    expect("position raziel 0 0 -11220 floors 100\n"
+           "play spldum#1 to 77\n"
            "wait 14\n"
-           "camera campath#200 campath#201 smooth 0\n"
-           "position 2642 -418 1044 floors 110\n"
-           "spldum#2 to frame 44\n"
+           "camera campath#200 campath#201\n"
+           "position raziel 2642 -418 1044 floors 110\n"
+           "play spldum#2 to 44\n"
            "wait 3\n"
-           "position 4195 -983 3873 floors 000\n"
+           "position raziel 4195 -983 3873 floors 000\n"
            "wait 22\n"
-           "walk 4607 -1084 3873\n"
+           "walk raziel 4607 -1084 3873\n"
            "wait 6\n"
-           "position 4428 -1040 3873 floors 000\n"
+           "position raziel 4428 -1040 3873 floors 000\n"
            "wait 2\n"
-           "spldum#1 at frame 1\n");
+           "spline spldum#1 frame 1\n");
     CHECK(raziel.currentStreamUnitID == levels[RETREAT6]->streamUnitID);
     CHECK((levels[RETREAT6]->fogFar == 11000) && (levels[RETREAT6]->fogNear == 8671));
     cross(400, 5);
@@ -779,11 +628,11 @@ static void check_fall(void)
 {
     start_game("the way down");
     cross(500, 20);
-    expect("position 0 0 -775 floors 001\n"
-           "spldum#3 at frame 5\n"
+    expect("position raziel 0 0 -775 floors 001\n"
+           "spline spldum#3 frame 5\n"
            "wait 3\n"
-           "camera campath#7 campath#6 smooth 0\n"
-           "position 0 0 -11894 floors 001\n");
+           "camera campath#7 campath#6\n"
+           "position raziel 0 0 -11894 floors 001\n");
 }
 
 static void check_fan(void)
@@ -799,10 +648,10 @@ static void check_fan(void)
     waited = 0;
     fan->eventVariables[1] = 1;
     run(200);
-    expect("control off\n"
-           "camera campath#7 campath#8 smooth 0\n"
+    expect("post raziel 4000e 1\n"
+           "camera campath#7 campath#8\n"
            "wait 150\n"
-           "control on\n");
+           "post raziel 4000e 0\n");
     CHECK(!(props[0].flags & 0x800) && (fan->eventVariables[3] == 1));
 
     /* a return: event 4 hides the blade as the room loads, and the scene is over */
@@ -873,46 +722,58 @@ static void check_textures(void)
     check_image(RETREAT7, 1, retreat7_entry[1], 1 << RETREAT6 | 1 << RETREAT7 | 1 << RETREAT8 | 1 << TREAT10, 0);
 }
 
-/* --- refusals: no file, and the reason --- */
+/* --- refusals --- */
 
-static void check_refusal(const char *name, void (*spoil)(void), const char *why)
+static long textures_of(int room) { return g32(&rooms[room], g32(&rooms[room], 0) + T_TEXSTART); }
+static long signals_of(int room) { return g32(&rooms[room], g32(&rooms[room], 0) + T_SIGNALS); }
+static long intros_of(int room) { return g32(&disc[room], offsetof(Level, introList)); }
+static long event_of(Drm *d) { return g32(d, g32(d, offsetof(Level, PuzzleInstances)) + 4); }
+
+static void no_file(int file) { missing = file; }
+static void short_textures(int room) { cut = room; }
+static void other_doorway(int num) { p16(&rooms[LAIR33], signals_of(LAIR33) + 40 + 4, num); }
+static void other_trigger(int num) { p16(&rooms[RETREAT6], signals_of(RETREAT6) + 12 + 4, num); }
+static void other_image(int bits) { rooms[RETREAT7].body[textures_of(RETREAT7) + 2] ^= bits; }
+static void other_depth(int bits) { rooms[RETREAT7].body[textures_of(RETREAT7) + 6] ^= bits; }
+static void own_event(int size) { point_at(&rooms[LAIR33], offsetof(Level, PuzzleInstances), append(&rooms[LAIR33], size)); }
+static void own_group(int id) { p16(&rooms[LAIR33], g32(&rooms[LAIR33], g32(&rooms[LAIR33], 0) + T_TREES) + 0x1A, id); }
+static void other_ride(int letter) { disc[CATHY15].body[intros_of(CATHY15)] = letter; }
+static void other_opening(int letter) { disc[CATHY8].body[intros_of(CATHY8) + INTRO_SIZE] = letter; }
+static void other_unit(int id) { p32(&disc[CATHY8], g32(&disc[CATHY8], g32(&disc[CATHY8], event_of(&disc[CATHY8]) + offsetof(Event, instanceList))) + 4, id); }
+static void fewer_actions(int actions) { disc[CATHY8].body[event_of(&disc[CATHY8]) + 4] = actions; }
+static void other_fan(int number) { p16(&rooms[LAIR2], event_of(&rooms[LAIR2]), number); }
+
+#define NO_ROOM     "a room's file is missing or not as expected"
+#define NO_DOORWAY  "the doorways are not as expected"
+#define NO_IMAGE    "the textures are not as expected"
+#define NO_RIDE     "lair33 has scenes already, or its triggers or the disc's cathy15 are not as expected"
+#define NO_FAN      "lair2's fan or the disc's cathy8 is not as expected"
+
+static const Refusal refusals[] =
 {
-    char report[128];
-
-    scenario = name;
-    make_rooms();
-    spoil();
-    CHECK((build(report, sizeof(report)) == 0) && (added == 0));
-    CHECK(strcmp(report, why) == 0);
-}
-
-static void no_level(void) { missing = RETREAT7 * 2; }
-static void no_textures(void) { missing = TREAT10 * 2 + 1; }
-static void short_textures(void) { cut = RETREAT8; }
-static void other_doorway(void) { p16(&rooms[LAIR33], g32(&rooms[LAIR33], g32(&rooms[LAIR33], 0) + T_SIGNALS) + 40 + 4, 78); }
-static void other_trigger(void) { p16(&rooms[RETREAT6], g32(&rooms[RETREAT6], g32(&rooms[RETREAT6], 0) + T_SIGNALS) + 12 + 4, 78); }
-static void other_image(void) { rooms[RETREAT7].body[g32(&rooms[RETREAT7], g32(&rooms[RETREAT7], 0) + T_TEXSTART) + 2] ^= 1; }
-static void other_depth(void) { rooms[RETREAT7].body[g32(&rooms[RETREAT7], g32(&rooms[RETREAT7], 0) + T_TEXSTART) + 6] ^= 0x80; }
-static void own_event(void) { point_at(&rooms[LAIR33], offsetof(Level, PuzzleInstances), append(&rooms[LAIR33], 4)); }
-static void own_group(void) { p16(&rooms[LAIR33], g32(&rooms[LAIR33], g32(&rooms[LAIR33], 0) + T_TREES) + 0x1A, 2); }
-static void no_cathedral(void) { missing = ROOMS * 2 + CATHY8; }
-static void other_ride(void) { strcpy((char *)disc[CATHY15].body + g32(&disc[CATHY15], offsetof(Level, introList)), "spldud"); }
-static void other_opening(void) { strcpy((char *)disc[CATHY8].body + g32(&disc[CATHY8], offsetof(Level, introList)) + INTRO_SIZE, "camera"); }
-static void other_unit(void)
-{
-    long ev = g32(&disc[CATHY8], g32(&disc[CATHY8], offsetof(Level, PuzzleInstances)) + 4);
-
-    p32(&disc[CATHY8], g32(&disc[CATHY8], g32(&disc[CATHY8], ev + offsetof(Event, instanceList))) + 4, 7);
-}
-static void fewer_actions(void) { disc[CATHY8].body[g32(&disc[CATHY8], g32(&disc[CATHY8], offsetof(Level, PuzzleInstances)) + 4) + 4] = 3; }
-static void other_fan(void) { p16(&rooms[LAIR2], g32(&rooms[LAIR2], g32(&rooms[LAIR2], offsetof(Level, PuzzleInstances)) + 4), 8); }
+    { "no retreat7", no_file, RETREAT7 * 2, NO_ROOM },
+    { "no textures of treat10", no_file, TREAT10 * 2 + 1, NO_ROOM },
+    { "textures of retreat8 that end early", short_textures, RETREAT8, NO_ROOM },
+    { "another doorway in lair33", other_doorway, 78, NO_DOORWAY },
+    { "another trigger in retreat6", other_trigger, 78, NO_DOORWAY },
+    { "another image in retreat7", other_image, 1, NO_IMAGE },
+    { "an image of retreat7 with more colours", other_depth, 0x80, NO_IMAGE },
+    { "an event in lair33", own_event, 4, NO_RIDE },
+    { "a terrain group 2 in lair33", own_group, 2, NO_RIDE },
+    { "no event 7 in lair2", other_fan, 8, NO_FAN },
+    { "no cathy8", no_file, ROOMS * 2 + CATHY8, "the disc's cathy15 or cathy8 is missing or not as expected" },
+    { "another object in cathy15's scene", other_ride, 'x', NO_RIDE },
+    { "another camera in cathy8's scene", other_opening, 'x', NO_FAN },
+    { "another unit's event in cathy8's scene", other_unit, 7, NO_FAN },
+    { "fewer actions in cathy8", fewer_actions, 3, NO_FAN },
+};
 
 int main(void)
 {
     char report[128];
 
     scenario = "the report";
-    make_rooms();
+    make_images();
     CHECK((build(report, sizeof(report)) == 1) && (strcmp(report, "two doorways, the ride up and the way down, lair2's fan") == 0));
     check_link();
     check_triggers();
@@ -921,207 +782,10 @@ int main(void)
     check_fall();
     check_fan();
     check_textures();
-    check_refusal("no retreat7", no_level, "a room's file is missing or not as expected");
-    check_refusal("no textures of treat10", no_textures, "a room's file is missing or not as expected");
-    check_refusal("textures of retreat8 that end early", short_textures, "a room's file is missing or not as expected");
-    check_refusal("another doorway in lair33", other_doorway, "the doorways are not as expected");
-    check_refusal("another trigger in retreat6", other_trigger, "the doorways are not as expected");
-    check_refusal("another image in retreat7", other_image, "the textures are not as expected");
-    check_refusal("an image of retreat7 with more colours", other_depth, "the textures are not as expected");
-    check_refusal("an event in lair33", own_event, "lair33 has scenes already, or its triggers or the disc's cathy15 are not as expected");
-    check_refusal("a terrain group 2 in lair33", own_group, "lair33 has scenes already, or its triggers or the disc's cathy15 are not as expected");
-    check_refusal("no event 7 in lair2", other_fan, "lair2's fan or the disc's cathy8 is not as expected");
-    check_refusal("no cathy8", no_cathedral, "the disc's cathy15 or cathy8 is missing or not as expected");
-    check_refusal("another object in cathy15's scene", other_ride, "lair33 has scenes already, or its triggers or the disc's cathy15 are not as expected");
-    check_refusal("another camera in cathy8's scene", other_opening, "lair2's fan or the disc's cathy8 is not as expected");
-    check_refusal("another unit's event in cathy8's scene", other_unit, "lair2's fan or the disc's cathy8 is not as expected");
-    check_refusal("fewer actions in cathy8", fewer_actions, "lair2's fan or the disc's cathy8 is not as expected");
-    return 0;
-}
-
-/* --- the game's functions that the event code calls --- */
-
-StreamUnit *STREAM_GetStreamUnitWithID(long id)
-{
-    int room;
-
-    for (room = 0; room < LEVELS; room++)
+    for (int i = 0; i < COUNT(refusals); i++)
     {
-        if (StreamTracker.StreamList[room].StreamUnitID == id)
-        {
-            return &StreamTracker.StreamList[room];
-        }
+        check_refusal(&refusals[i]);
     }
-    return NULL;
-}
-
-Level *STREAM_GetLevelWithID(long id)
-{
-    StreamUnit *unit = STREAM_GetStreamUnitWithID(id);
-
-    return (unit != NULL) ? unit->level : NULL;
-}
-
-StreamUnit *STREAM_WhichUnitPointerIsIn(void *pointer)
-{
-    int room;
-
-    for (room = 0; room < LEVELS; room++)
-    {
-        if (((Intro *)pointer >= levels[room]->introList) && ((Intro *)pointer < levels[room]->introList + levels[room]->numIntros))
-        {
-            return &StreamTracker.StreamList[room];
-        }
-    }
-    CHECK(!"an intro of no room");
-    return NULL;
-}
-
-Intro *INSTANCE_FindIntro(long areaID, long introUniqueID)
-{
-    int room;
-
-    for (room = 0; room < LEVELS; room++)
-    {
-        if ((levels[room] != NULL) && (levels[room]->streamUnitID == areaID))
-        {
-            return room_intro(room, introUniqueID);
-        }
-    }
-    return NULL;
-}
-
-intptr_t SetPositionData(int x, int y, int z)
-{
-    place[0] = x;
-    place[1] = y;
-    place[2] = z;
-    return 0;
-}
-
-intptr_t SetAnimationInstanceSwitchData(Instance *instance, int anim, int frame, int frames, int mode)
-{
-    CHECK((instance == &raziel) && (frame == 0));
-    note("animation %d frames %d mode %d", anim, frames, mode);
-    return 0;
-}
-
-void INSTANCE_Post(Instance *instance, int message, intptr_t data)
-{
-    CHECK(instance == &raziel);
-    switch (message)
-    {
-    case 0x4000A:
-        note("position %d %d %d floors %s", place[0], place[1], place[2], floors());
-        break;
-    case 0x4000B:
-        note("rotation %d", place[2]);
-        break;
-    case 0x40016:
-        note("walk %d %d %d", place[0], place[1], place[2]);
-        break;
-    case 0x40018:
-        note("turn to %d %d %d", place[0], place[1], place[2]);
-        break;
-    case 0x4000E:
-        note("control %s", data ? "off" : "on");
-        break;
-    case 0x40014:
-        note("idle");
-        break;
-    default:
-        CHECK(message == 0x8000008);        /* an animation: its stub wrote the line */
-    }
-}
-
-/* the intro that owns a camera path */
-static int path_number(MultiSpline *multi)
-{
-    int room, i;
-
-    for (room = 0; room < LEVELS; room++)
-    {
-        for (i = 0; i < levels[room]->numIntros; i++)
-        {
-            if ((levels[room]->introList[i].multiSpline == multi) && (multi != NULL))
-            {
-                return (int)levels[room]->introList[i].intronum;
-            }
-        }
-    }
-    CHECK(!"a path of no intro");
-    return 0;
-}
-
-static long smooth;
-
-void CAMERA_SetSmoothValue(Camera *camera, long value)
-{
-    (void)camera;
-    smooth = value;
-}
-
-void CAMERA_SetMode(Camera *camera, long mode)
-{
-    if (mode == 5)
-    {
-        note("camera campath#%d campath#%d smooth %ld", path_number(camera->Spline00), path_number(camera->Spline01), smooth);
-    }
-    else
-    {
-        note("camera mode %ld smooth %ld", mode, smooth);
-    }
-}
-
-void CAMERA_RestoreMode(Camera *camera)
-{
-    (void)camera;
-    note("camera restore");
-}
-
-void CAMERA_Adjust_distance(Camera *camera, long distance)
-{
-    (void)camera;
-    note("camera distance %ld", distance);
-}
-
-void CAMERA_Adjust_tilt(Camera *camera, long tilt)
-{
-    (void)camera;
-    note("camera tilt %ld", tilt * 360 / 4096);
-}
-
-MultiSpline *SCRIPT_GetMultiSpline(Instance *instance, unsigned long *isParent, unsigned long *isClass)
-{
-    *isParent = *isClass = 0;
-    return instance->intro->multiSpline;
-}
-
-SplineDef *SCRIPT_GetPosSplineDef(Instance *instance, MultiSpline *multi, unsigned long isParent, unsigned long isClass)
-{
-    (void)instance, (void)multi, (void)isParent, (void)isClass;
-    return &spline_def;
-}
-
-void SCRIPT_InstanceSplineSet(Instance *instance, short frameNum, SplineDef *splineDef, SplineDef *rsplineDef, SplineDef *ssplineDef)
-{
-    (void)splineDef, (void)rsplineDef, (void)ssplineDef;
-    note("%s at frame %d", name_of(instance), frameNum);
-}
-
-int SCRIPT_GetSplineFrameNumber(Instance *instance, SplineDef *splineDef)
-{
-    (void)instance, (void)splineDef;
-    return 0;
-}
-
-short SCRIPTCountFramesInSpline(Instance *instance)
-{
-    return instance->intro->multiSpline->positional->key[0].count;
-}
-
-uintptr_t INSTANCE_Query(Instance *instance, int query)
-{
-    (void)instance, (void)query;
+    free_units();
     return 0;
 }

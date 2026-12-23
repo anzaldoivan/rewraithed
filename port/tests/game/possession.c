@@ -12,20 +12,10 @@
 #include "Game/MONSTER/MONSTER.h"
 #include "Game/PHYSOBS.h"
 #include "Game/STREAM.h"
+#include "../common/check.h"
 
 #include <math.h>
-#include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
-
-static const char *scenario;
-
-#define CHECK(expr) do { \
-    if (!(expr)) { \
-        fprintf(stderr, "%s (%d): %s\n", scenario, __LINE__, #expr); \
-        abort(); \
-    } \
-} while (0)
 
 enum { UP = 0x1, ATTACK = 0x20, FEED = 0x40, AIM = 0xC00 };     /* the pad's commands */
 enum { ON = 0x1, ENABLED = 0x2, TURNING_ON = 0x4 };             /* a switch's status */

@@ -2,19 +2,8 @@
  * room in the place of the disc's. The rooms are small ones of the test's own,
  * with the doorways and objects that the builder looks for. */
 #include "uncut_routes.h"
+#include "../common/check.h"
 #include "../common/small_room.h"
-
-#include <stdio.h>
-#include <stdlib.h>
-
-static const char *scenario;
-
-#define CHECK(expr) do { \
-    if (!(expr)) { \
-        fprintf(stderr, "%s (%d): %s\n", scenario, __LINE__, #expr); \
-        abort(); \
-    } \
-} while (0)
 
 enum { M1, M7, M8, CITY, DISC1, DISC7, DISC8, ROOMS };
 

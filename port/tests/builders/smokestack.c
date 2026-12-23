@@ -1,19 +1,9 @@
 /* uncut_smokestack.c: the canyon's door, its script and its place for each
  * texture. The file is included, for its static functions and its table. */
 #include "../../src/uncut_smokestack.c"
+#include "../common/check.h"
 #include "../common/small_room.h"
 #include "../common/image_moves.h"
-
-#include <stdio.h>
-
-static const char *scenario;
-
-#define CHECK(expr) do { \
-    if (!(expr)) { \
-        fprintf(stderr, "%s (%d): %s\n", scenario, __LINE__, #expr); \
-        abort(); \
-    } \
-} while (0)
 
 /* --- the door's shape --- */
 

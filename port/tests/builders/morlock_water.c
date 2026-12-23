@@ -4,6 +4,7 @@
  * scripts run in EVENT.c, and SAVEINFO.c saves and restores it in the game's
  * order (STREAM_FinishLoad). */
 #include "uncut_routes.h"
+#include "../common/check.h"
 #include "../common/small_room.h"
 #include "Game/CAMERA.h"
 #include "Game/GAMELOOP.h"
@@ -16,17 +17,6 @@
 #include "Game/SAVEINFO.h"
 
 #include <stdarg.h>
-#include <stdio.h>
-#include <stdlib.h>
-
-static const char *scenario;
-
-#define CHECK(expr) do { \
-    if (!(expr)) { \
-        fprintf(stderr, "%s (%d): %s\n", scenario, __LINE__, #expr); \
-        abort(); \
-    } \
-} while (0)
 
 enum { LOW = 1000, HIGH = 2600, RISE = 1450, FRAMES = 250, WAIT = 30 }; /* the scene waits for less than the move */
 enum { ON = 0x1, ENABLED = 0x2, TURNING_ON = 0x4, TURNING_OFF = 0x8 };  /* a switch's status */

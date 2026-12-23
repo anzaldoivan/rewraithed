@@ -1,18 +1,10 @@
 /* uncut_link.c: doorways that get another room's shape, and uncut_routes.c,
  * which is included with two small ways of the test's own. */
 #include "../../src/uncut_routes.c"
+#include "../common/check.h"
 #include "../common/small_room.h"
 
 #include <math.h>
-
-static const char *scenario;
-
-#define CHECK(expr) do { \
-    if (!(expr)) { \
-        fprintf(stderr, "%s (%d): %s\n", scenario, __LINE__, #expr); \
-        abort(); \
-    } \
-} while (0)
 
 /* --- doorways --- */
 

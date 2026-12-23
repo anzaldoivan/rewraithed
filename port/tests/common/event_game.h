@@ -42,6 +42,7 @@ static int asleep = -1;         /* a unit whose events do not run */
 static int voice_frames;
 static int waited;
 static int place[3];            /* the last SetPositionData */
+static const char *(*place_note)(void);     /* what a test adds to the line of a new position */
 static char trace[8192];
 
 /* one line of the trace, after the frames that passed since the last one */
@@ -168,11 +169,14 @@ static void load_unit(int unit, const unsigned char *file, long size)
     memcpy(moved, data, (size_t)size);
     offset = (long)((char *)moved - (char *)data);
     levels[unit] = (Level *)moved;
-    levels[unit]->PuzzleInstances = (EventPointers *)((char *)levels[unit]->PuzzleInstances + offset);
-    EVENT_UpdatePuzzlePointers(levels[unit]->PuzzleInstances, offset);
-    for (int i = 0; i < ((Level *)data)->PuzzleInstances->numPuzzles; i++)
+    if (levels[unit]->PuzzleInstances != NULL)
     {
-        memset(((Level *)data)->PuzzleInstances->eventInstances[i], 0xEE, sizeof(Event));     /* the old events */
+        levels[unit]->PuzzleInstances = (EventPointers *)((char *)levels[unit]->PuzzleInstances + offset);
+        EVENT_UpdatePuzzlePointers(levels[unit]->PuzzleInstances, offset);
+        for (int i = 0; i < ((Level *)data)->PuzzleInstances->numPuzzles; i++)
+        {
+            memset(((Level *)data)->PuzzleInstances->eventInstances[i], 0xEE, sizeof(Event));     /* the old events */
+        }
     }
     free(buffers[unit]);
     free(old_buffers[unit]);
@@ -234,7 +238,10 @@ static void start_units(const Prop *prop)
     instance_list.first = props;
     for (int u = 0; u < UNIT_COUNT; u++)
     {
-        EVENT_AddStreamToInstanceList(&StreamTracker.StreamList[u]);
+        if (levels[u]->PuzzleInstances != NULL)
+        {
+            EVENT_AddStreamToInstanceList(&StreamTracker.StreamList[u]);
+        }
     }
 }
 
@@ -246,7 +253,7 @@ static void run(int frames)
     {
         for (int u = 0; u < UNIT_COUNT; u++)
         {
-            if (u != asleep)
+            if (u != asleep && levels[u]->PuzzleInstances != NULL)
             {
                 EVENT_ProcessEvents(levels[u]->PuzzleInstances, levels[u]);
             }
@@ -380,9 +387,10 @@ void INSTANCE_Post(Instance *Inst, int Message, intptr_t Data)
         note("post %s %x", name_of(Inst), Message);
         return;
     }
-    if (Message == 0x4000A || Message == 0x4000B)
+    if (Message == 0x4000A || Message == 0x4000B || Message == 0x40016)
     {
-        note("%s %s %d %d %d", (Message == 0x4000A) ? "position" : "rotation", name_of(Inst), place[0], place[1], place[2]);
+        note("%s %s %d %d %d%s", (Message == 0x4000A) ? "position" : (Message == 0x4000B) ? "rotation" : "walk", name_of(Inst), place[0], place[1], place[2],
+             (Message == 0x4000A && place_note != NULL) ? place_note() : "");
         return;
     }
     note("post %s %x %ld", name_of(Inst), Message, (long)Data);
@@ -580,9 +588,10 @@ long port_uncut_forge_voice(long number)
     return number;
 }
 
-/* not reached by these scripts */
-#define UNUSED(signature) signature { CHECK(!"called"); }
-#define UNUSED_VALUE(signature) signature { CHECK(!"called"); return 0; }
+/* Not reached by these scripts. The function of a module that a test links takes the place of its stub.
+ * (prefix.h removes the other spelling of the attribute.) */
+#define UNUSED(signature) __attribute((weak)) signature { CHECK(!"called"); }
+#define UNUSED_VALUE(signature) __attribute((weak)) signature { CHECK(!"called"); return 0; }
 
 UNUSED_VALUE(int port_rcos(int a))
 UNUSED_VALUE(MATRIX *RotMatrixZYX(SVECTOR *r, MATRIX *m))
