@@ -1,4 +1,5 @@
 #include "uncut_spirit.h"
+#include "../common/psycross.h"
 #include "Game/FX.h"
 #include "Game/CAMERA.h"
 #include "Game/COLLIDE.h"
@@ -1794,15 +1795,6 @@ void PhysicsMove(Instance *instance, Position *position, long delta)
     ordinary_moves++;
 }
 
-/* PsyCross's library also has GUI references. The fixture never opens it. */
-void port_osd_note(const char *format, ...) { (void)format; }
-void PsyX_PortVideoHotkey(int scancode) { (void)scancode; }
-void PsyX_PortCycleDisplay(void) {}
-int port_feedback_allowed(int y) { (void)y; return 0; }
-void port_save_screenshot(const unsigned char *rgba, int width, int height)
-{
-    (void)rgba; (void)width; (void)height;
-}
 
 int port_rcos(int angle)
 {

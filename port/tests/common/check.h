@@ -11,6 +11,8 @@
 #define VARIANT "jly14"
 #endif
 
+#define COUNT(w)            ((int)(sizeof(w) / sizeof((w)[0])))
+
 static const char *scenario;
 
 #define CHECK(expr) do { \

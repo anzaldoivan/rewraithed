@@ -14,7 +14,7 @@
 #include "Game/SIGNAL.h"
 
 /* the offsets the builder writes at */
-_Static_assert(offsetof(Level, SignalListEnd) == 0xD4 && offsetof(Level, objectNameList) == 0x8C, "Level");
+_Static_assert(offsetof(Level, SignalListEnd) == 0xD4, "Level");
 _Static_assert(sizeof(BSPTree) == 0x24 && offsetof(BSPTree, flags) == 0x12 && offsetof(BSPTree, ID) == 0x1A &&
                offsetof(BSPTree, splineID) == 0x1C, "BSPTree");
 _Static_assert(sizeof(BSPLeaf) == 0x30 && sizeof(TFace) == FACE_SIZE && sizeof(TVertex) == VERTEX_SIZE &&
@@ -463,6 +463,7 @@ static const char *floors(void)
 
         if (tree->ID > 0)
         {
+            CHECK(tree->ID <= 3);
             solid[7 + tree->ID] = (tree->flags & 2) ? '0' : '1';
         }
     }
@@ -622,6 +623,7 @@ static void check_ride(void)
     CHECK((levels[RETREAT6]->fogFar == 11000) && (levels[RETREAT6]->fogNear == 8671));
     cross(400, 5);
     expect("");             /* its condition: variable 4 */
+    CHECK(gameTrackerX.wipeTime == 0);
 }
 
 static void check_fall(void)
@@ -633,6 +635,7 @@ static void check_fall(void)
            "wait 3\n"
            "camera campath#7 campath#6\n"
            "position raziel 0 0 -11894 floors 001\n");
+    CHECK(gameTrackerX.wipeTime == 0);
 }
 
 static void check_fan(void)
@@ -659,6 +662,7 @@ static void check_fan(void)
     run(2);
     expect("");
     CHECK(!(props[0].flags & 0x800));
+    CHECK(gameTrackerX.wipeTime == 0);
 }
 
 /* --- textures --- */

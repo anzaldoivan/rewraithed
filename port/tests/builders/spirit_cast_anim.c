@@ -6,6 +6,7 @@
  * events through the game's animation code (G2AnimSection_AdvanceOverInterval). */
 #include "uncut_spirit_cast.h"
 #include "../common/level_image.h"
+#include "../common/psycross.h"
 #include "Game/LOAD3D.h"
 #include "Game/G2/ANIMG2.h"
 
@@ -505,14 +506,4 @@ int main(void)
     check_refusal("a relocation outside the disc's raziel.drm", bad_table, "the disc's raziel.drm is not as expected");
     free(added.data);
     return 0;
-}
-
-/* PsyCross's library also has GUI references. The fixture never opens it. */
-void port_osd_note(const char *format, ...) { (void)format; }
-void PsyX_PortVideoHotkey(int scancode) { (void)scancode; }
-void PsyX_PortCycleDisplay(void) {}
-int port_feedback_allowed(int y) { (void)y; return 0; }
-void port_save_screenshot(const unsigned char *rgba, int width, int height)
-{
-    (void)rgba; (void)width; (void)height;
 }

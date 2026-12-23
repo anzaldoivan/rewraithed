@@ -8,6 +8,7 @@
 #define REWRAITHED_TEST_EVENT_GAME_H
 
 #include "level_image.h"
+#include "psycross.h"
 #include "Game/CAMERA.h"
 #include "Game/GAMELOOP.h"
 #include "Game/LOAD3D.h"
@@ -628,15 +629,5 @@ UNUSED(void VM_ProcessVMObjectSetColor_S(Level *level, VMObject *vmobject))
 UNUSED(void VM_VMObjectSetTable(Level *level, VMObject *vmobject, int table))
 UNUSED_VALUE(Instance *INSTANCE_FindWithName(long areaID, char *instanceName, Instance *startInstance))
 UNUSED_VALUE(Instance *INSTANCE_IntroduceInstance(Intro *intro, short streamUnitID))
-
-/* PsyCross's library also has GUI references. The fixture never opens it. */
-void port_osd_note(const char *format, ...) { (void)format; }
-void PsyX_PortVideoHotkey(int scancode) { (void)scancode; }
-void PsyX_PortCycleDisplay(void) {}
-int port_feedback_allowed(int y) { (void)y; return 0; }
-void port_save_screenshot(const unsigned char *rgba, int width, int height)
-{
-    (void)rgba; (void)width; (void)height;
-}
 
 #endif

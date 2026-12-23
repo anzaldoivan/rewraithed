@@ -1,7 +1,8 @@
 /* Level files in the game's layout, for the tests of the start-up builders:
  * intros, events with their scripts, sound markers and sound banks. The writer
  * is the tests' own. It does not use the port's writer (uncut_forges.c), so a
- * fault there cannot hide here. */
+ * fault there cannot hide here. Only the unit IDs are the port's (hash_unit), and
+ * link.c checks them. */
 #ifndef REWRAITHED_TEST_LEVEL_IMAGE_H
 #define REWRAITHED_TEST_LEVEL_IMAGE_H
 
@@ -40,7 +41,6 @@ _Static_assert(sizeof(Event) == 0x1C && sizeof(EventInstanceObject) == 0x14 && s
 #define TIMER(n)        GAME, ATTR(ATTR_TIMER), (n), END
 #define VARIABLE(o, v)  OBJ(o), ATTR(ATTR_VARIABLE), (v)
 #define CALL(o)         OBJ(o), ATTR(ATTR_CALL), END
-#define COUNT(w)        ((int)(sizeof(w) / sizeof((w)[0])))
 #define CAMERA(a)           GAME, ATTR(ATTR_CAMERA), ATTR(a)
 #define RAZIEL(a)           PLAYER, ATTR(ATTR_ANIMATE), ATTR(a)
 #define EFFECT(o, n)        OBJ(o), ATTR(ATTR_STARTEFFECT), NUM(n), SET
@@ -138,7 +138,7 @@ static void level(Image *im, const char *unit, int trees)
     pointer(im, offsetof(Level, objectNameList), names);
 }
 
-/* an intro, with a MultiSpline of its own for a camera path */
+/* an intro with no path */
 static void intro(Image *im, const char *name, int num, long id, int x, int y, int z)
 {
     long at = reserve(im, sizeof(Intro));
@@ -248,6 +248,7 @@ static void finish(Image *im)
     pointer(im, offsetof(Level, PuzzleInstances), events);
 }
 
+/* an intro with a MultiSpline of its own */
 static void path_intro(Image *im, const char *name, int num, long id)
 {
     intro(im, name, num, id, 0, 0, 0);

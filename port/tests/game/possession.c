@@ -17,8 +17,6 @@
 #include <math.h>
 #include <string.h>
 
-#define COUNT(a)        ((int)(sizeof(a) / sizeof((a)[0])))
-
 enum { UP = 0x1, ATTACK = 0x20, FEED = 0x40, AIM = 0xC00 };     /* the pad's commands */
 enum { ON = 0x1, ENABLED = 0x2, TURNING_ON = 0x4 };             /* a switch's status */
 enum { ON_ANIM = 0, OFF_ANIM = 1, FAILED_ANIM = 2, ANIMS };
