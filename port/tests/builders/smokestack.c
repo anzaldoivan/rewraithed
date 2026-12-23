@@ -151,8 +151,8 @@ static void test_door(void)
 static void test_heights(void)
 {
     enum { ALL = 1 + COUNT(contents) + MARKERS };
-    static const struct { const char *name; int num, up; } want[] = { { "sluagh", 2, -640 }, { "ronin", 1, -15 }, { "ronin", 2, -355 }, { "boldasd", 1, 0 },
-        { "boldasd", 6, 121 }, { "blaze", 3, -811 } };
+    static const struct { const char *name; int num, up; } want[] = { { "sluagh", 1, -640 }, { "sluagh", 2, -640 }, { "ronin", 1, -15 }, { "ronin", 2, -355 },
+        { "boldasd", 1, 0 }, { "boldasd", 2, 166 }, { "boldasd", 5, 188 }, { "boldasd", 6, 121 }, { "blaze", 2, -811 }, { "blaze", 3, -811 } };
     SmallObject all[ALL] = { { "raziel", 0, 1, { 0 }, 0 } };
     SmallRoom before = { "mrlock2", 0, NULL, 0, all, ALL, 0, 0 }, after = { "mrlock2", 9, NULL, 0, all, 1, 0, 1 };
     Drm d, disc;

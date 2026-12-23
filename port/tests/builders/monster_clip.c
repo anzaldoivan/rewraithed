@@ -129,7 +129,8 @@ static int build(void)
     free(served);
     served = NULL;
     ok = uncut_monster_clip(read_main, read_april, add_file, NULL, report, sizeof(report));
-    CHECK((ok == (served != NULL)) && (report[0] != '\0'));
+    CHECK(ok == (served != NULL));
+    CHECK(strcmp(report, ok ? "a possessed Turelim's arms at a lever" : "the Turelim of the disc or of the April disc is not as expected") == 0);
 
     return ok;
 }

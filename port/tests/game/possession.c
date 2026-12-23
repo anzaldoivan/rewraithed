@@ -17,6 +17,8 @@
 #include <math.h>
 #include <string.h>
 
+#define COUNT(a)        ((int)(sizeof(a) / sizeof((a)[0])))
+
 enum { UP = 0x1, ATTACK = 0x20, FEED = 0x40, AIM = 0xC00 };     /* the pad's commands */
 enum { ON = 0x1, ENABLED = 0x2, TURNING_ON = 0x4 };             /* a switch's status */
 enum { ON_ANIM = 0, OFF_ANIM = 1, FAILED_ANIM = 2, ANIMS };
@@ -31,7 +33,7 @@ Camera theCamera;
 void port_uncut_frame(GameTracker *gameTracker);
 void port_uncut_cutscene(int on);
 
-static Instance raziel, monster, lever;
+static Instance raziel, monster, other, lever;
 static MonsterAttributes attributes = { .magicnum = 0xACE00065 };
 static MonsterVars vars;
 static PhysObSwitchProperties properties;
@@ -39,7 +41,8 @@ static PhysObData leverData;
 static Object object;
 static InstanceList list;
 static int frame, playing, left, played[ANIMS], swings, seen, halts;
-static int stepSize = STEP, clips, clipLeft, idles, walks, stuck;                      /* of the monster */
+static short direction;                                         /* what the monster was sent with */
+static int message, stepSize = STEP, clips, clipLeft, idles, walks, stuck;                      /* of the monster */
 static char roles[MONSTER_ANIM_FLIPSWITCH + 1];
 static MonsterSubAttributes subAttributes = { .animList = roles };
 
@@ -91,6 +94,8 @@ static void steps(int count, long held)
 /* a possessed monster in front of a switch of the class, which has these states */
 static void start(const char *name, int class, int state)
 {
+    static MonsterVars otherVars;
+
     scenario = name;
 
     if (list.first != NULL)
@@ -104,6 +109,8 @@ static void start(const char *name, int class, int state)
     memset(&monster, 0, sizeof(monster));
     memset(&lever, 0, sizeof(lever));
     memset(&vars, 0, sizeof(vars));
+    memset(&other, 0, sizeof(other));
+    memset(&theCamera, 0, sizeof(theCamera));
     memset(&leverData, 0, sizeof(leverData));
     memset(played, 0, sizeof(played));
     memset(roles, -1, sizeof(roles));
@@ -116,6 +123,9 @@ static void start(const char *name, int class, int state)
     monster.introUniqueID = 914;
     monster.position.y = 1000;
     monster.next = &lever;
+    other = monster;            /* it joins the list in test_aim */
+    other.extraData = &otherVars;
+    other.introUniqueID = 915;
     lever.object = &object;
     lever.data = &properties;
     lever.extraData = &leverData;
@@ -406,8 +416,142 @@ static void test_camera(void)
     CHECK(theCamera.focusInstance == &raziel);
 }
 
+/* The stick, or the pad's four keys, and what the monster gets: his way in the
+ * world, from the camera's. Raziel gets nothing. */
+static void test_directions(void)
+{
+    enum { DOWN = 0x2, LEFT = 0x4, RIGHT = 0x8, SLOW = 0x200, KEEP = 0xC000 };
+    static const struct { const char *name; long keys; short x, y, yaw; } way[] =
+    {
+        { "up", UP, 0, -128, 2048 }, { "up and right", UP | RIGHT, 128, -128, 1536 }, { "right", RIGHT, 128, 0, 1024 },
+        { "down and right", DOWN | RIGHT, 128, 128, 512 }, { "down", DOWN, 0, 128, 0 }, { "down and left", DOWN | LEFT, -128, 128, 3584 },
+        { "left", LEFT, -128, 0, 3072 }, { "up and left", UP | LEFT, -128, -128, 2560 }
+    };
+    long *command = gameTrackerX.controlCommand[0];
+    int i, k;
+
+    for (i = 0; i < COUNT(way) * 2; i++)
+    {
+        int stick = i & 1, yaw = (way[i / 2].yaw + 300) & 0xFFF;
+        long held = (stick ? 0 : way[i / 2].keys) | ((i & 2) ? SLOW : 0);
+
+        start(way[i / 2].name, 6, ENABLED);
+        monster.position.z = 70;
+        theCamera.lagZ = 300;
+        command[1] = command[2] = 0xFFFF;
+        command[3] = stick ? way[i / 2].x : 0;
+        command[4] = stick ? way[i / 2].y : 0;
+        stuck = 1;
+        step(held);
+        CHECK((walks == 1) && (direction == yaw) && (message == (0x10000000 | ((i & 2) ? 0x1000 : 0))));
+        CHECK(abs(vars.destination.x - monster.position.x - (int)lround(sin(yaw * 3.14159265 / 2048) * 1500)) <= 1);
+        CHECK(abs(vars.destination.y - monster.position.y + (int)lround(cos(yaw * 3.14159265 / 2048) * 1500)) <= 1);
+        CHECK(vars.destination.z == 70);
+        CHECK((command[0] == held) && (command[1] == KEEP) && (command[2] == KEEP) && (command[3] == 0) && (command[4] == 0));
+
+        for (k = 0; k < 3; k++)         /* he hears one time that nothing is pushed */
+        {
+            message = -1;
+            step(0);
+            CHECK((walks == 1) && (message == ((k == 0) ? 0 : -1)));
+        }
+    }
+}
+
+/* A scene that the monster sets off is written for Raziel. He is where he stood when it ends, also if its script moves him after that. */
+static void test_cutscene(void)
+{
+    static const Position stood = { 10, 520, 30 };
+    int i;
+
+    start("a cutscene starts", 6, ENABLED);
+    raziel.position = stood;
+    raziel.rotation.z = 700;
+    port_uncut_cutscene(1);
+    CHECK(!(raziel.flags & 0x100) && (theCamera.focusInstance == &raziel));
+    raziel.position.x = 5000;
+    raziel.rotation.z = 0;
+    step(AIM);
+    step(AIM | FEED);
+    CHECK(!(raziel.flags & 0x100) && (raziel.position.x == 5000));      /* nobody can be possessed in it */
+
+    scenario = "a cutscene ends";
+    port_uncut_cutscene(0);
+
+    for (i = 0; i < 4; i++)
+    {
+        CHECK((raziel.position.x == ((i < 3) ? stood.x : 5000)) && (raziel.rotation.z == ((i < 3) ? 700 : 0)));
+        CHECK((i == 3) || ((raziel.position.y == stood.y) && (raziel.position.z == stood.z) && (raziel.oldPos.x == stood.x)));
+        raziel.position.x = 5000;
+        raziel.rotation.z = 0;
+        step(0);
+    }
+
+    scenario = "a cutscene that Raziel sets off himself";
+    port_uncut_cutscene(1);
+    port_uncut_cutscene(0);
+    step(0);
+    CHECK(raziel.position.x == 5000);
+}
+
+/* Which monster he takes: the camera is at (0, 0), and he is 500 in front of it.
+ * MATH3D_LengthXYZ gives 6% less than the distance along an axis. */
+static void test_aim(void)
+{
+    static const struct { const char *name; short at[2][2]; long held; int state, flags, flags2, takes; } aim[] =
+    {
+        { "a monster in range", { { 0, 8900 } }, AIM, MONSTER_STATE_IDLE, 0, 0, 1 },
+        { "a monster too far away", { { 0, 9100 } }, AIM, MONSTER_STATE_IDLE, 0, 0, 0 },
+        { "55 degrees off the middle", { { 1638, 1147 } }, AIM, MONSTER_STATE_IDLE, 0, 0, 1 },
+        { "58 degrees off the middle", { { -1696, 1060 } }, AIM, MONSTER_STATE_IDLE, 0, 0, 0 },
+        { "he does not aim", { { 0, 1000 } }, 0x400, MONSTER_STATE_IDLE, 0, 0, 0 },
+        { "a dead one", { { 0, 1000 } }, AIM, MONSTER_STATE_GENERALDEATH, 0, 0, 0 },
+        { "an impaled one", { { 0, 1000 } }, AIM, MONSTER_STATE_IMPALEDEATH, 0, 0, 0 },
+        { "one on a spike", { { 0, 1000 } }, AIM, MONSTER_STATE_TERRAINIMPALEDEATH, 0, 0, 0 },
+        { "a hidden one", { { 0, 1000 } }, AIM, MONSTER_STATE_IDLE, 0x800, 0, 0 },
+        { "one of the other realm", { { 0, 1000 } }, AIM, MONSTER_STATE_IDLE, 0, 0x4000000, 0 },
+        { "the one nearer to the middle", { { 700, 1500 }, { 50, 2000 } }, AIM, MONSTER_STATE_IDLE, 0, 0, 2 },
+        { "the nearer one", { { 0, 1500 }, { 0, 2000 } }, AIM, MONSTER_STATE_IDLE, 0, 0, 1 }
+    };
+    int i;
+
+    for (i = 0; i < COUNT(aim); i++)
+    {
+        start(aim[i].name, 6, ENABLED);
+        step(FEED);
+        CHECK(!(raziel.flags & 0x100));
+        step(0);
+        monster.position.x = aim[i].at[0][0];
+        monster.position.y = aim[i].at[0][1];
+        monster.currentMainState = aim[i].state;
+        monster.flags = aim[i].flags;
+        monster.flags2 = aim[i].flags2;
+
+        if (aim[i].at[1][1] != 0)
+        {
+            other.position.x = aim[i].at[1][0];
+            other.position.y = aim[i].at[1][1];
+            other.next = &lever;
+            monster.next = &other;
+        }
+
+        step(aim[i].held);
+        gameTrackerX.controlCommand[0][1] = FEED;
+        step(aim[i].held | FEED);
+        CHECK(((raziel.flags & 0x100) != 0) == (aim[i].takes != 0));
+        CHECK(theCamera.focusInstance == ((aim[i].takes == 0) ? &raziel : (aim[i].takes == 1) ? &monster : &other));
+        CHECK(gameTrackerX.controlCommand[0][1] == ((aim[i].takes == 0) ? FEED : 0));       /* the press is not Raziel's */
+        step(0);
+        monster.flags = monster.flags2 = 0;
+        monster.currentMainState = MONSTER_STATE_IDLE;
+    }
+}
+
 int main(void)
 {
+    test_directions();
+    test_cutscene();
+    test_aim();
     test_lever();
     test_leaving();
     test_hands();
@@ -431,9 +575,8 @@ void port_cut_content_frame(void)
 {
 }
 
-/* the direction that he is sent to does not matter here */
-int rsin(int a) { (void)a; return 0; }
-int rcos(int a) { (void)a; return 4096; }
+int rsin(int a) { return (int)lround(sin(a * 3.14159265 / 2048) * 4096); }
+int rcos(int a) { return (int)lround(cos(a * 3.14159265 / 2048) * 4096); }
 
 int port_cut_possession_on(void)
 {
@@ -450,19 +593,22 @@ unsigned long INSTANCE_Query(Instance *instance, int query)
     return (instance == &lever) ? PhysicalObjectQuery(instance, query) : 0;
 }
 
-void INSTANCE_Post(Instance *instance, int message, intptr_t data)
+void INSTANCE_Post(Instance *instance, int id, intptr_t data)
 {
     if (instance == &lever)
     {
-        PhysicalObjectPost(instance, message, data);
+        PhysicalObjectPost(instance, id, data);
     }
 
-    halts += (instance == &raziel) && (message == 0) && (data >= 4);
-    swings += (instance == &monster) && (message == (int)0x80000000);
+    halts += (instance == &raziel) && (id == 0) && (data >= 4);
+    swings += (instance == &monster) && (id == (int)0x80000000);
 
-    if ((instance == &monster) && ((message & 0x10000000) != 0))
+    message = (instance == &monster) ? id : message;
+
+    if ((instance == &monster) && ((id & 0x10000000) != 0))
     {
         walks++;
+        direction = (short)data;
 
         if (!stuck)
         {
@@ -512,8 +658,9 @@ short MON_FacingOffset(Instance *instance, Instance *target)
 
 void STREAM_SetInstancePosition(Instance *instance, evPositionData *data)
 {
-    (void)instance;
-    (void)data;
+    instance->position.x = data->x;
+    instance->position.y = data->y;
+    instance->position.z = data->z;
 }
 
 int STREAM_IsMorphInProgress(void)

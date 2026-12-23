@@ -764,6 +764,7 @@ static void other_magic(int magic) { make_dumah(magic, 0); }
 static void stranger_in_scene(int stranger) { make_dumah(0xBE, stranger); }
 static void lacking_dumah(int statement) { spoiled = statement; make_dumah(0xBE, 0); spoiled = 0; }
 static void lacking_hint(int statement) { spoiled = statement; make_elder(5); spoiled = 0; }
+static void no_objects(int image) { put32(images[image].body + offsetof(Level, objectNameList), 0); }
 static void other_markers(int count) { put32(images[FIGHT_INDEX].body + offsetof(Level, NumberOfSFXMarkers), (unsigned long)count); }
 static void short_dumah_ids(int size) { sounds[DUMAH_SNF_FILE - SNF_FILE].size = size; }
 
@@ -799,6 +800,7 @@ static const Refusal refusals[] =
     { "nighta4's marker has no sound data", other_magic, 0, REFUSAL },
     { "chrono1 has -1 sound markers", other_markers, -1, REFUSAL },
     { "chrono1 has more sound markers than bytes", other_markers, 100000, REFUSAL },
+    { "chrono1 has no object list", no_objects, FIGHT_INDEX, REFUSAL },
     { "nighta4.snf has no header", short_dumah_ids, 0x10, REFUSAL },
     { "a wave is larger than nighta4.smf", other_wave, -1, REFUSAL },
 };

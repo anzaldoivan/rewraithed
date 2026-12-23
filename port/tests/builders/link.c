@@ -118,6 +118,114 @@ static void test_doorways(void)
     drm_free(&from);
 }
 
+/* The IDs of the disc's rooms. The fixtures ask hash_unit too, so a fault there shows only here. */
+static void test_unit_ids(void)
+{
+    static const struct { const char *name; long id; } unit[] = { { "cathy8", -4791 }, { "cathy15", -4784 }, { "lair33", -4575 }, { "retreat6", -29623 } };
+    int i;
+
+    for (i = 0; i < COUNT(unit); i++)
+    {
+        scenario = unit[i].name;
+        CHECK(hash_unit(unit[i].name) == unit[i].id);
+    }
+}
+
+/* the box (low, high) and the sphere of a leaf, in both realms */
+static void check_bounds(Drm *d, long leaf, const int box[6], int radius)
+{
+    int i, k;
+
+    for (i = 0; i < 2; i++)
+    {
+        for (k = 0; k < 6; k++)
+        {
+            CHECK(g16(d, leaf + 0x10 + i * 0x0C + k * 2) == box[k]);
+        }
+
+        for (k = 0; k < 4; k++)
+        {
+            CHECK(g16(d, leaf + i * 0x28 + k * 2) == ((k < 3) ? (box[k] + box[3 + k]) / 2 : radius));
+        }
+    }
+}
+
+/* The rim moves by at most 40, so all that the game asks before it draws or hits a face reaches 40 further. */
+static void test_moved_bounds(void)
+{
+    static const int moved[6] = { -40, -40, -40, 40, 40, 40 };
+    Drm d, from;
+    long node, tree;
+    int i;
+
+    scenario = "the bounds follow the rim";
+    small_room(&d, &wide);
+    small_room(&from, &narrow);
+    node = append(&d, NODE_SIZE + LEAF_SIZE);       /* a plane in front of a leaf */
+    tree = ptr(&d, T(&d) + T_TREES);
+    memcpy(d.body + node + NODE_SIZE, d.body + ptr(&d, tree), LEAF_SIZE);
+    add_reloc(&d, node + NODE_SIZE + 8);
+
+    for (i = 0; i < 3; i++)
+    {
+        p32(&d, tree + i * 4, node + ((i > 0) ? NODE_SIZE : 0) + ((i > 1) ? LEAF_SIZE : 0));
+    }
+
+    CHECK(fit_rim(&d, 5, &from, shift, 60) && !d.bad);
+    check_bounds(&d, node + NODE_SIZE, moved, 40);
+    CHECK((g16(&d, node + 6) == 40) && (g16(&d, node + 0x22) == 40));
+
+    for (i = 0; i < 4; i++)
+    {
+        CHECK(g16(&d, node + 0x24 + i * 2) == ((i & 1) ? -40 : 40));
+    }
+
+    drm_free(&d);
+    drm_free(&from);
+}
+
+/* a new wall: its normals look to +y, its picture stands upright, and its group has it in its bounds */
+static void test_wall(void)
+{
+    static const Wall wall = { { 2000, 500, 100 }, 3, 2, 1, 1 };
+    static const short like[3] = { 100, 700, -300 };
+    static const int box[6] = { 2000, 500, 100, 2000 + 3 * TILE, 500, 100 + 2 * TILE };
+    Drm d;
+    long face, first, tree;
+    int at[3][3], k, corners, normal;
+
+    scenario = "a new wall";
+    small_room(&d, &wide);
+    first = g32(&d, T(&d) + T_NUMFACES);
+    CHECK(add_wall(&d, &wall, like, 4) && !d.bad && (g32(&d, T(&d) + T_NUMFACES) == first + 5 * 2));
+
+    for (face = ptr(&d, T(&d) + T_FACES) + first * FACE_SIZE; face < ptr(&d, T(&d) + T_FACES) + (first + 5 * 2) * FACE_SIZE; face += FACE_SIZE)
+    {
+        const unsigned char *image = d.body + ptr(&d, T(&d) + T_TEXSTART) + g16(&d, face + 10);
+        int low = 30000, high = -30000;
+
+        looks(&d, face, &corners, &normal);
+        CHECK((corners == 1) && (normal == 1));
+
+        for (k = 0; k < 3; k++)
+        {
+            corner(&d, face, k, at[k]);
+            low = (at[k][0] < low) ? at[k][0] : low;
+            high = (at[k][2] > high) ? at[k][2] : high;
+        }
+
+        for (k = 0; k < 3; k++)         /* its left edge is +x for the one who sees it, and its first line is at the top */
+        {
+            CHECK((image[k * 4] == ((at[k][0] == low) ? 63 : 0)) && (image[k * 4 + 1] == ((at[k][2] == high) ? 0 : 63)));
+        }
+    }
+
+    tree = find_tree(&d, 4);
+    CHECK((tree != 0) && (g16(&d, ptr(&d, tree) + 0xC) == 5 * 2) && (ptr(&d, ptr(&d, tree) + 8) == ptr(&d, T(&d) + T_FACES) + first * FACE_SIZE));
+    check_bounds(&d, ptr(&d, tree), box, 1156);
+    drm_free(&d);
+}
+
 /* A room's block starts as another one's. Its own picture goes to a new place there. */
 static void test_base(void)
 {
@@ -318,7 +426,10 @@ static void test_block(void)
 
 int main(void)
 {
+    test_unit_ids();
     test_doorways();
+    test_moved_bounds();
+    test_wall();
     test_base();
     test_routes();
     test_block();

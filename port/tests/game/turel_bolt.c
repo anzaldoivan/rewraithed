@@ -191,9 +191,10 @@ Instance *INSTANCE_BirthObject(Instance *parent, Object *object, int modelNum)
 
 /* drawing, sound and the monster's own frame, which these cases do without */
 #define NOTHING(name, ...) void name(__VA_ARGS__) { }
-NOTHING(MON_DefaultQueueHandler) NOTHING(MON_TurnToPosition) NOTHING(RAZIEL_SetInteractiveMusic)
+NOTHING(MON_DefaultQueueHandler) NOTHING(RAZIEL_SetInteractiveMusic)
 NOTHING(port_qol_reaver_projectile_light) NOTHING(FX_EndInstanceEffects) NOTHING(G2EulerAngles_FromMatrix)
 NOTHING(GAMEPAD_Shock1)
+int MON_TurnToPosition(Instance *instance, Position *position, short turnspeed) { return 0; }
 NOTHING(INSTANCE_LinkToParent, Instance *instance, Instance *parent, int node)
 NOTHING(MON_DefaultInit, Instance *instance)
 NOTHING(MonsterProcess, Instance *instance, GameTracker *gameTracker)

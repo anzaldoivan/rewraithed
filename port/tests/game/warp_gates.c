@@ -26,7 +26,7 @@ int port_mod_has_file(const char *game_path)
     return converted && (strstr(game_path, "retreat9.drm") != NULL);
 }
 
-unsigned long SndPlayVolPan(long sample, int vol, int pan, int pitch)
+unsigned long SndPlayVolPan(unsigned int sample, unsigned short vol, unsigned short pan, short pitch)
 {
     (void)sample, (void)vol, (void)pan, (void)pitch;
 

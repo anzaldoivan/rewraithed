@@ -741,6 +741,7 @@ static void other_ride(int letter) { disc[CATHY15].body[intros_of(CATHY15)] = le
 static void other_opening(int letter) { disc[CATHY8].body[intros_of(CATHY8) + INTRO_SIZE] = letter; }
 static void other_unit(int id) { p32(&disc[CATHY8], g32(&disc[CATHY8], g32(&disc[CATHY8], event_of(&disc[CATHY8]) + offsetof(Event, instanceList))) + 4, id); }
 static void fewer_actions(int actions) { disc[CATHY8].body[event_of(&disc[CATHY8]) + 4] = actions; }
+static void no_objects(int room) { p32(&rooms[room], offsetof(Level, objectNameList), 0); }
 static void other_fan(int number) { p16(&rooms[LAIR2], event_of(&rooms[LAIR2]), number); }
 
 #define NO_ROOM     "a room's file is missing or not as expected"
@@ -766,6 +767,7 @@ static const Refusal refusals[] =
     { "another camera in cathy8's scene", other_opening, 'x', NO_FAN },
     { "another unit's event in cathy8's scene", other_unit, 7, NO_FAN },
     { "fewer actions in cathy8", fewer_actions, 3, NO_FAN },
+    { "no object list in lair33", no_objects, LAIR33, "a room is not as expected" },
 };
 
 int main(void)
