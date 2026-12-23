@@ -17,7 +17,8 @@ set_tests_properties(launcher PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM
 # game_regression(<name> <source> "<game modules>" [SOURCES <file>...] [WRAP <function>...] [HASM] [PARTIAL] [RETAIL])
 # Recompile the selected modules of each game with a trap on unhandled zero divisors.
 # HASM: link the game's assembly. PARTIAL: the modules name functions of others, which the test does not call.
-# RETAIL: no July test, as -uncut needs the retail game.
+# RETAIL: no July test, as -uncut needs the retail game. daylight and warp_gates have one, as they
+# also check the game without -uncut, and spirit_glyph for the July files that its fixups change.
 function(game_regression name source modules)
     cmake_parse_arguments(PARSE_ARGV 3 arg "HASM;PARTIAL;RETAIL" "" "SOURCES;WRAP")
     set(variants retail jly14)
@@ -86,6 +87,7 @@ if(TARGET rewraithed-jly14)
         "uncut_turel_scene;uncut_turel_water;${room_modules};EVENT;LOAD3D;RESOLVE;SPLINE" RETAIL)
     game_regression(lair_retreat builders/lair_retreat.c
         "uncut_lair_retreat;${room_modules};COLLIDE;EVENT;LOAD3D;RESOLVE;SIGNAL;SPLINE" RETAIL PARTIAL)
+    game_regression(forges builders/forges.c "uncut_forges;uncut_huba16;${room_modules}" RETAIL)
     # link.c, smokestack.c and oracle_route.c include the file that they test
     game_regression(link builders/link.c "proto_convert;${room_modules}" RETAIL)
     game_regression(smokestack builders/smokestack.c "uncut_morlock_caves;${room_modules}" RETAIL)

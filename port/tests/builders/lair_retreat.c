@@ -445,6 +445,7 @@ static int build(char *report, size_t size)
 enum { UNIT_COUNT = LEVELS, INSTANCES = 4 };
 
 #include "../common/event_game.h"
+#include "../common/image_moves.h"
 
 static int voice_length(int number)
 {
@@ -667,20 +668,6 @@ static void check_fan(void)
 }
 
 /* --- textures --- */
-
-/* the colour that an entry shows at (u, v) of its image, with a room's block */
-static int colour_at(const unsigned char *e, const unsigned short *block, int u, int v)
-{
-    int page = e[6] | (e[7] << 8), clut = e[2] | (e[3] << 8), mode = (page >> 7) & 3, per = 4 >> mode;
-    int x = e[0] + u, word = block[(e[1] + v) * BLOCK_W + (page & 15) * 64 - BLOCK_W + x / per];
-
-    if (mode == 2)
-    {
-        return word;
-    }
-    word = (word >> ((x % per) * (4 << mode))) & ((1 << (4 << mode)) - 1);
-    return block[(clut >> 6) * BLOCK_W + (clut & 63) * 16 - BLOCK_W + word];
-}
 
 /* image `index` of `room` looks as before with the block of each room of `from` */
 static void check_image(int room, int index, const unsigned char *before, unsigned int from, int exact)

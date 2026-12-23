@@ -4,6 +4,7 @@
 #ifndef REWRAITHED_TEST_SMALL_ROOM_H
 #define REWRAITHED_TEST_SMALL_ROOM_H
 
+#include "check.h"
 #include "uncut_link.h"
 #include "uncut_script.h"
 #include "Game/EVENT.h"
@@ -217,6 +218,40 @@ static void small_room(Drm *d, const SmallRoom *r)
     }
 }
 
+/* The group gets a node over two leaves: its first `faces` faces, and the
+ * others. Returns the node. The leaves are after it. */
+static long split_group(Drm *d, long tree, int faces)
+{
+    long node = append(d, NODE_SIZE), leaves = append(d, 2 * LEAF_SIZE);
+    int k;
+
+    for (k = 0; k < 2; k++)
+    {
+        point_at(d, leaves + k * LEAF_SIZE + 8, ptr(d, T(d) + T_FACES) + k * faces * FACE_SIZE);
+        p16(d, leaves + k * LEAF_SIZE + 0xC, (k == 0) ? faces : (int)g32(d, T(d) + T_NUMFACES) - faces);
+        p16(d, leaves + k * LEAF_SIZE + 0xE, 2);
+        point_at(d, node + 0x14 + k * 4, leaves + k * LEAF_SIZE);
+    }
+
+    p32(d, tree, node);
+    p32(d, tree + 4, leaves);
+    p32(d, tree + 8, leaves + 2 * LEAF_SIZE);
+
+    return node;
+}
+
+/* the game loads the objects of the room's list only */
+static int has_object(Drm *d, const char *name)
+{
+    long at;
+
+    for (at = ptr(d, offsetof(Level, objectNameList)); (d->body[at] != 255) && (strcmp((const char *)d->body + at, name) != 0); at += 16)
+    {
+    }
+
+    return d->body[at] != 255;
+}
+
 /* the word is no pointer any more, and is 0 */
 static void cut_pointer(Drm *d, long off)
 {
@@ -232,6 +267,37 @@ static void cut_pointer(Drm *d, long off)
 
     d->count = kept;
     p32(d, off, 0);
+}
+
+/* corner `k` of a face */
+static void corner(Drm *d, long face, int k, int at[3])
+{
+    long v = ptr(d, T(d) + T_VERTICES) + (g16(d, face + k * 2) & 0xFFFF) * VERTEX_SIZE;
+    int i;
+
+    for (i = 0; i < 3; i++)
+    {
+        at[i] = g16(d, v + i * 2);
+    }
+}
+
+/* the box (low, high) and the sphere of a leaf, in both realms */
+static void check_bounds(Drm *d, long leaf, const int box[6], int radius)
+{
+    int i, k;
+
+    for (i = 0; i < 2; i++)
+    {
+        for (k = 0; k < 6; k++)
+        {
+            CHECK(g16(d, leaf + 0x10 + i * 0x0C + k * 2) == box[k]);
+        }
+
+        for (k = 0; k < 4; k++)
+        {
+            CHECK(g16(d, leaf + i * 0x28 + k * 2) == ((k < 3) ? (box[k] + box[3 + k]) / 2 : radius));
+        }
+    }
 }
 
 /* The number of faces from `face` on that a line along y meets at (x, z), of

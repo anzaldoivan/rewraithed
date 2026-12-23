@@ -1,6 +1,7 @@
-/* A table of ImageMove: in no block is an image on a part of another one. Two
- * images that look the same can share a whole place. This does not compare the
- * pictures: they are on the player's discs. */
+/* The pictures of a texture block: a colour of one, and the check of a table of
+ * ImageMove. In no block is an image on a part of another one. Two images that
+ * look the same can share a whole place. This does not compare the pictures:
+ * they are on the player's discs. */
 #ifndef REWRAITHED_TEST_IMAGE_MOVES_H
 #define REWRAITHED_TEST_IMAGE_MOVES_H
 
@@ -8,6 +9,20 @@
 
 #include <stdlib.h>
 #include <string.h>
+
+/* the colour that an entry shows at (u, v) of its image, with a room's block */
+static int colour_at(const unsigned char *e, const unsigned short *block, int u, int v)
+{
+    int page = e[6] | (e[7] << 8), clut = e[2] | (e[3] << 8), mode = (page >> 7) & 3, per = 4 >> mode;
+    int x = e[0] + u, word = block[(e[1] + v) * BLOCK_W + (page & 15) * 64 - BLOCK_W + x / per];
+
+    if (mode == 2)
+    {
+        return word;
+    }
+    word = (word >> ((x % per) * (4 << mode))) & ((1 << (4 << mode)) - 1);
+    return block[(clut >> 6) * BLOCK_W + (clut & 63) * 16 - BLOCK_W + word];
+}
 
 /* 1 if an earlier move puts its image and its colours at the same places */
 static int is_twin(const ImageMove *move, int i, int r)

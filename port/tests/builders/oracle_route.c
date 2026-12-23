@@ -68,18 +68,6 @@ static void make_dead_end(Drm *d)
     add_plan_marker(d, far, 2);
 }
 
-/* the game loads the objects of the room's list only */
-static int has_object(Drm *d, const char *name)
-{
-    long at;
-
-    for (at = ptr(d, offsetof(Level, objectNameList)); (d->body[at] != 255) && (strcmp((const char *)d->body + at, name) != 0); at += 16)
-    {
-    }
-
-    return d->body[at] != 255;
-}
-
 /* nightb5's event waits for a monster of nightb10 and for `n` of nightb11 */
 static void make_gate(Drm *d, int n)
 {

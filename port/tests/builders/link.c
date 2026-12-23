@@ -19,17 +19,6 @@ static const SmallRoom wide = { "wide", 1, wide_piece, COUNT(wide_piece), NULL, 
 static const SmallRoom narrow = { "narrow", 2, narrow_piece, COUNT(narrow_piece), NULL, 0, 0, 0 };
 static const short shift[3] = { -5000, -200, -10 };
 
-static void corner(Drm *d, long face, int k, int at[3])
-{
-    long v = ptr(d, T(d) + T_VERTICES) + g16(d, face + k * 2) * VERTEX_SIZE;
-    int i;
-
-    for (i = 0; i < 3; i++)
-    {
-        at[i] = g16(d, v + i * 2);
-    }
-}
-
 /* the direction of a face along y: its corners' and its normal's */
 static void looks(Drm *d, long face, int *corners, int *normal)
 {
@@ -116,6 +105,14 @@ static void test_doorways(void)
 
     drm_free(&d);
     drm_free(&from);
+
+    scenario = "a room with no list of signals gets no way out";
+    small_room(&d, &wide);
+    p32(&d, ptr(&d, T(&d) + T_SIGNALS) + 8, SIGNAL_END);
+    cut_pointer(&d, 0xD0);
+    cut_pointer(&d, 0xD4);
+    CHECK(!link_doorway(&d, 5, "narrow", 8) && d.bad);
+    drm_free(&d);
 }
 
 /* The IDs of the disc's rooms. The fixtures ask hash_unit too, so a fault there shows only here. */
@@ -128,25 +125,6 @@ static void test_unit_ids(void)
     {
         scenario = unit[i].name;
         CHECK(hash_unit(unit[i].name) == unit[i].id);
-    }
-}
-
-/* the box (low, high) and the sphere of a leaf, in both realms */
-static void check_bounds(Drm *d, long leaf, const int box[6], int radius)
-{
-    int i, k;
-
-    for (i = 0; i < 2; i++)
-    {
-        for (k = 0; k < 6; k++)
-        {
-            CHECK(g16(d, leaf + 0x10 + i * 0x0C + k * 2) == box[k]);
-        }
-
-        for (k = 0; k < 4; k++)
-        {
-            CHECK(g16(d, leaf + i * 0x28 + k * 2) == ((k < 3) ? (box[k] + box[3 + k]) / 2 : radius));
-        }
     }
 }
 
@@ -393,29 +371,15 @@ static void whole_room(Drm *d, int ofLevel, long place[PLACES])
 {
     static const SmallObject object[] = { { "marker", 1, 1, { 1, 2, 3 }, 0 } };
     static const SmallRoom room = { "wide", 1, wide_piece, COUNT(wide_piece), object, 1, 0, 1 };
-    long tree, leaves;
-    int k;
 
     small_room(d, &room);
     place[LEVEL] = 0;
     place[TERRAIN] = T(d);
     place[FACES] = ptr(d, T(d) + T_FACES);
-    tree = ptr(d, T(d) + T_TREES);
     point_at(d, T(d) + T_MORPHCOLOR, append(d, g32(d, T(d) + T_NUMVERTICES) * 2));
     point_at(d, T(d) + T_MORPHNORMALS, append(d, g32(d, T(d) + T_NUMFACES) * 2));
-    place[NODE] = append(d, NODE_SIZE);
-    place[LEAF] = leaves = append(d, 2 * LEAF_SIZE);
-
-    for (k = 0; k < 2; k++)
-    {
-        point_at(d, leaves + k * LEAF_SIZE + 8, ptr(d, T(d) + T_FACES) + k * 2 * FACE_SIZE);
-        p16(d, leaves + k * LEAF_SIZE + 0xC, 2 + 2 * k);        /* up to the last face */
-        point_at(d, place[NODE] + 0x14 + k * 4, leaves + k * LEAF_SIZE);
-    }
-
-    p32(d, tree, place[NODE]);
-    p32(d, tree + 4, leaves);
-    p32(d, tree + 8, leaves + 2 * LEAF_SIZE);
+    place[NODE] = split_group(d, ptr(d, T(d) + T_TREES), 2);
+    place[LEAF] = place[NODE] + NODE_SIZE;
     place[PORTALS] = ptr(d, T(d) + T_PORTALS);
     place[EVENTS] = ptr(d, L_EVENTS);
     place[EVENT] = ptr(d, place[EVENTS] + 4);
@@ -461,7 +425,7 @@ static void test_table(void)
     static const struct { const char *name; int word; long value; int ok; } table[] =
     {
         { "the last word is a pointer", 1, -4, 1 }, { "a pointer over the end", 1, 0, 0 }, { "a pointer between two words", 1, -6, 0 },
-        { "a place before the start", 1, -100000, 0 }, { "no pointers", 0, 0, 0 }, { "fewer pointers than none", 0, -1, 0 },
+        { "a place before the start", 1, -100000, 0 }, { "a place that is there two times", 1, -8, 0 }, { "no pointers", 0, 0, 0 }, { "fewer pointers than none", 0, -1, 0 },
         { "more pointers than words", 0, 0x7FFFFFFF, 0 },
     };
     long size, body, i;
@@ -469,7 +433,7 @@ static void test_table(void)
     Drm d;
 
     small_room(&d, &wide);
-    append(&d, 4);          /* the last word: 0 */
+    point_at(&d, append(&d, 8), 0);     /* the last pointer. The last word is 0 */
     body = d.size;
     file = drm_save(&d, &size);
     drm_free(&d);
