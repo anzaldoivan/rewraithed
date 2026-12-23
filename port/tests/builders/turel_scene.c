@@ -9,85 +9,14 @@
  * game's event code (EVENT.c). The stubs write what the scripts do into a
  * trace. */
 #include "uncut_turel_scene.h"
-#include "Game/CAMERA.h"
-#include "Game/EVENT.h"
-#include "Game/GAMELOOP.h"
-#include "Game/INSTANCE.h"
-#include "Game/LOAD3D.h"
+#include "../common/level_image.h"
 #include "Game/MONSTER/MONSTER.h"
-#include "Game/SAVEINFO.h"
-#include "Game/SCRIPT.h"
-#include "Game/SOUND.h"
-#include "Game/SPLINE.h"
-#include "Game/STREAM.h"
 
-#include <stdarg.h>
-#include <stddef.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-#ifdef VERSION_RETAIL
-#define VARIANT "retail"
-#else
-#define VARIANT "jly14"
-#endif
-
-static const char *scenario;
-
-#define CHECK(expr) do { \
-    if (!(expr)) { \
-        fprintf(stderr, "%s %s (%d): %s\n", VARIANT, scenario, __LINE__, #expr); \
-        abort(); \
-    } \
-} while (0)
-
-/* the offsets the builder writes at */
-_Static_assert(sizeof(void *) == 4, "game level ABI must be 32-bit");
-_Static_assert(offsetof(Level, objectNameList) == 0x8C && offsetof(Level, PuzzleInstances) == 0xDC &&
-               offsetof(Level, streamUnitID) == 0xF8 && offsetof(Level, numIntros) == 0x78 &&
-               offsetof(Level, NumberOfSFXMarkers) == 0xE8 && offsetof(Level, SFXMarkerList) == 0xEC, "Level");
-_Static_assert(offsetof(Terrain, numIntros) == 0x08 && offsetof(Terrain, introList) == 0x0C, "Terrain");
-_Static_assert(sizeof(Intro) == 0x4C && offsetof(Intro, flags) == 0x2C && offsetof(Intro, multiSpline) == 0x38, "Intro");
-_Static_assert(sizeof(Event) == 0x1C && sizeof(EventInstanceObject) == 0x14 && sizeof(MultiSpline) == 0x50 &&
-               sizeof(SplineKey) == 0x20 && sizeof(SFXMkr) == 0x24, "Event");
-
-short gEndGameNow;                  /* GAMELOOP.c */
-GlobalSaveTracker *GlobalSave;      /* SAVEINFO.c */
-
-/* --- script words (EVENT_ParseOpcode) and attributes (EXTRA.h) --- */
-
-#define OBJ(o)          1, (o)
-#define ATTR(a)         2, (a)
-#define END             5
-#define SET             3, END
-#define AND             4, END
-#define IF              6, END
-#define ENDIF           7
-#define DO              8, END
-#define DONE            9
-#define NUM(n)          12, (n)
-#define GAME            28
-#define PLAYER          29
-#define TIMER(n)        GAME, ATTR(ATTR_TIMER), (n), END
-#define VARIABLE(o, v)  OBJ(o), ATTR(ATTR_VARIABLE), (v)
-#define CALL(o)         OBJ(o), ATTR(ATTR_CALL), END
-#define COUNT(w)        ((int)(sizeof(w) / sizeof((w)[0])))
-#define CAMERA(a)           GAME, ATTR(ATTR_CAMERA), ATTR(a)
 #define CAMERA_TARGET(o)    CAMERA(ATTR_SPLINE1), OBJ(o), SET
 #define CAMERA_START        CAMERA(ATTR_MODE), NUM(5), SET
-#define RAZIEL(a)           PLAYER, ATTR(ATTR_ANIMATE), ATTR(a)
-#define EFFECT(o, n)        OBJ(o), ATTR(ATTR_STARTEFFECT), NUM(n), SET
 #define SOUL_TO(o, n)       OBJ(o), ATTR(ATTR_SPLINE), ATTR(ATTR_PLAYTO), NUM(n), SET
 
 /* --- level images --- */
-
-enum
-{
-    MAX_BODY = 65536,
-    MAX_RELOCS = 4096,
-    MAX_LIST = 32,
-};
 
 /* the game loads the first four. The others are only files of the builder. The last two are Turel's object and the Turelim's */
 enum { ARENA_INDEX, BELOW_INDEX, WAY_IN_INDEX, WAY_OUT_INDEX, UNIT_COUNT, DUMAH_INDEX = UNIT_COUNT, ROCK_INDEX, RUSH_INDEX, OBJECT_INDEX, TURELIM_INDEX, IMAGE_COUNT };
@@ -102,204 +31,13 @@ enum
 /* the files it makes: the four units, Turel's object, his bank, mrlock6's bank */
 enum { OBJECT_OUT = UNIT_COUNT, TUREL_SNF_OUT, TUREL_SMF_OUT, ARENA_SNF_OUT, ARENA_SMF_OUT, OUT_COUNT };
 
-typedef struct
-{
-    unsigned char body[MAX_BODY];
-    long size;
-    long relocs[MAX_RELOCS];
-    int count;
-    long unit;
-    long intros[MAX_LIST];
-    int introCount;
-    long events[MAX_LIST];
-    int eventCount;
-} Image;
-
 static Image images[IMAGE_COUNT];
 static const char *const unit_name[IMAGE_COUNT] = { "mrlock6", "mrlock13", "mrlock5", "mrlock11", "nighta4", "skinnr1", "nighta5", "morboss", "morlock" };
 static int missing_file = -1;
 static int cut_file = -1;       /* a unit that the reader gives with no pointer table */
 
 /* the Turelim's .snf and .smf, then those of nighta4, skinnr1 and nighta5 */
-static struct
-{
-    unsigned char data[128];
-    long size;
-} sounds[FILE_COUNT - SNF_FILE];
-
-static void put16(unsigned char *p, unsigned int v)
-{
-    p[0] = (unsigned char)v;
-    p[1] = (unsigned char)(v >> 8);
-}
-
-static void put32(unsigned char *p, unsigned long v)
-{
-    put16(p, (unsigned int)v);
-    put16(p + 2, (unsigned int)(v >> 16));
-}
-
-static unsigned int get16(const unsigned char *p)
-{
-    return (unsigned int)p[0] | ((unsigned int)p[1] << 8);
-}
-
-static unsigned long get32(const unsigned char *p)
-{
-    return get16(p) | ((unsigned long)get16(p + 2) << 16);
-}
-
-/* `size` zero bytes at the end of the body, 4-aligned */
-static long reserve(Image *im, long size)
-{
-    long at = (im->size + 3) & ~3L;
-
-    CHECK(at + size <= MAX_BODY);
-    memset(im->body + at, 0, (size_t)size);
-    im->size = at + size;
-    return at;
-}
-
-static void pointer(Image *im, long at, long target)
-{
-    CHECK(im->count < MAX_RELOCS);
-    put32(im->body + at, (unsigned long)target);
-    im->relocs[im->count++] = at;
-}
-
-/* a level with its terrain, `trees` terrain groups (ID 0 on) and one object name */
-static void level(Image *im, const char *unit, int trees)
-{
-    long terrain, list, names;
-
-    memset(im, 0, sizeof(*im));
-    im->unit = hash_unit(unit);
-    reserve(im, sizeof(Level));
-    terrain = reserve(im, sizeof(Terrain));
-    pointer(im, offsetof(Level, terrain), terrain);
-    put32(im->body + offsetof(Level, streamUnitID), (unsigned long)im->unit);
-    list = reserve(im, trees * (long)sizeof(BSPTree));
-    for (int i = 0; i < trees; i++)
-    {
-        put16(im->body + list + i * sizeof(BSPTree) + offsetof(BSPTree, ID), (unsigned int)i);
-    }
-    put32(im->body + terrain + offsetof(Terrain, numBSPTrees), (unsigned long)trees);
-    pointer(im, terrain + offsetof(Terrain, BSPTreeArray), list);
-    names = reserve(im, 16 + 4);
-    strcpy((char *)im->body + names, "raziel");
-    im->body[names + 16] = 255;
-    pointer(im, offsetof(Level, objectNameList), names);
-}
-
-/* an intro, with a MultiSpline of its own for a camera path */
-static void intro(Image *im, const char *name, int num, long id, int x, int y, int z)
-{
-    long at = reserve(im, sizeof(Intro));
-
-    CHECK(im->introCount < MAX_LIST);
-    strcpy((char *)im->body + at, name);
-    put32(im->body + at + offsetof(Intro, intronum), (unsigned long)num);
-    put32(im->body + at + offsetof(Intro, UniqueID), (unsigned long)id);
-    put16(im->body + at + offsetof(Intro, position), (unsigned int)x);
-    put16(im->body + at + offsetof(Intro, position) + 2, (unsigned int)y);
-    put16(im->body + at + offsetof(Intro, position) + 4, (unsigned int)z);
-    im->intros[im->introCount++] = at;
-}
-
-static long object(Image *im, int type, int number, long unit, long id)
-{
-    long at = reserve(im, sizeof(EventInstanceObject));
-
-    put16(im->body + at, (unsigned int)type);
-    put16(im->body + at + 2, (unsigned int)number);
-    put32(im->body + at + 4, (unsigned long)unit);
-    put32(im->body + at + 8, (unsigned long)id);
-    return at;
-}
-
-static long script(Image *im, const short *w, int n)
-{
-    long code, data;
-
-    if (w == NULL)
-    {
-        return 0;
-    }
-    code = reserve(im, sizeof(ScriptPCode));
-    data = reserve(im, n * 2L);
-    put16(im->body + code, (unsigned int)n);
-    pointer(im, code + 4, data);
-    for (int i = 0; i < n; i++)
-    {
-        put16(im->body + data + i * 2, (unsigned int)w[i]);
-    }
-    return code;
-}
-
-/* an event: its objects, then `actions` pairs of a condition (0 for none) and an action */
-static void event(Image *im, int number, const long *objects, int count, const long *codes, int actions)
-{
-    long at = reserve(im, sizeof(Event)), list = reserve(im, count * 4L + 4);
-    long conditions = reserve(im, actions * 4L + 4), actionList = reserve(im, actions * 4L + 4);
-
-    CHECK(im->eventCount < MAX_LIST);
-    put16(im->body + at, (unsigned int)number);
-    put16(im->body + at + 2, (unsigned int)count);
-    im->body[at + 4] = (unsigned char)actions;
-    pointer(im, at + offsetof(Event, instanceList), list);
-    pointer(im, at + offsetof(Event, conditionalList), conditions);
-    pointer(im, at + offsetof(Event, actionList), actionList);
-    for (int i = 0; i < count; i++)
-    {
-        pointer(im, list + i * 4, objects[i]);
-    }
-    for (int i = 0; i < actions; i++)
-    {
-        if (codes[i * 2] != 0)
-        {
-            pointer(im, conditions + i * 4, codes[i * 2]);
-        }
-        pointer(im, actionList + i * 4, codes[i * 2 + 1]);
-    }
-    im->events[im->eventCount++] = at;
-}
-
-/* an event with one action and no condition */
-static void scene(Image *im, int number, const long *objects, int count, const short *w, int n)
-{
-    long codes[2] = { 0, script(im, w, n) };
-
-    event(im, number, objects, count, codes, 1);
-}
-
-/* the intro list (the level's and the terrain's are the same) and the event list */
-static void finish(Image *im)
-{
-    long terrain = (long)get32(im->body), list = reserve(im, im->introCount * (long)sizeof(Intro) + 4), events;
-
-    for (int i = 0; i < im->introCount; i++)
-    {
-        long at = list + i * (long)sizeof(Intro) + offsetof(Intro, multiSpline);
-
-        memcpy(im->body + list + i * sizeof(Intro), im->body + im->intros[i], sizeof(Intro));
-        if (get32(im->body + at) != 0)
-        {
-            pointer(im, at, (long)get32(im->body + at));
-        }
-    }
-    put32(im->body + offsetof(Level, numIntros), (unsigned long)im->introCount);
-    pointer(im, offsetof(Level, introList), list);
-    put32(im->body + terrain + offsetof(Terrain, numIntros), (unsigned long)im->introCount);
-    pointer(im, terrain + offsetof(Terrain, introList), list);
-
-    events = reserve(im, 4 + im->eventCount * 4L);
-    put32(im->body + events, (unsigned long)im->eventCount);
-    for (int i = 0; i < im->eventCount; i++)
-    {
-        pointer(im, events + 4 + i * 4, im->events[i]);
-    }
-    pointer(im, offsetof(Level, PuzzleInstances), events);
-}
+static SoundFile sounds[FILE_COUNT - SNF_FILE];
 
 /* the sfx of nighta4's marker: in both banks, only in nighta4's, in no bank.
  * Then the ones the builder asks for in skinnr1 and nighta5. */
@@ -322,29 +60,6 @@ static const unsigned char sound_data[] =
 
 static const unsigned char rock_data[] = { FOUR_SOUNDS(ROCK_SFX) };
 static const unsigned char rush_data[] = { FOUR_SOUNDS(RUSH_SFX) };
-
-/* a sound marker with `size` bytes of sound data (none for 0), in the list at `list` */
-static void sound_marker(Image *im, long list, int index, long id, const unsigned char *data, long size)
-{
-    long at = list + index * (long)sizeof(SFXMkr);
-
-    put32(im->body + at + offsetof(SFXMkr, uniqueID), (unsigned long)id);
-    if (size != 0)
-    {
-        pointer(im, at, reserve(im, size));
-        memcpy(im->body + get32(im->body + at), data, (size_t)size);
-    }
-}
-
-/* the level's list of `count` sound markers */
-static long sound_markers(Image *im, int count)
-{
-    long list = reserve(im, count * (long)sizeof(SFXMkr));
-
-    put32(im->body + offsetof(Level, NumberOfSFXMarkers), (unsigned long)count);
-    pointer(im, offsetof(Level, SFXMarkerList), list);
-    return list;
-}
 
 /* --- the units --- */
 
@@ -496,12 +211,6 @@ static void make_flood(int lack)
     }
     WORDS(1, TIMER(163), CAMERA(ATTR_RESTOREMODE), END, GAME, ATTR(ATTR_SCREENWIPE), 11, 15, END);
     WORDS(1, PLAYER, ATTR(ATTR_STARTCONTROL), END, VARIABLE(F_FIGHT, 0), NUM(2), SET, DONE);
-}
-
-static void path_intro(Image *im, const char *name, int num, long id)
-{
-    intro(im, name, num, id, 0, 0, 0);
-    pointer(im, im->intros[im->introCount - 1] + offsetof(Intro, multiSpline), reserve(im, sizeof(MultiSpline)));
 }
 
 /* a gate's event: an action that is not the key's, then the debug key's */
@@ -763,47 +472,6 @@ static int soul_first = 14;     /* the first key's. The second key makes up for 
 /* the first and the last statement of each block of nighta4's event -1 that the reward scene takes */
 static const short dumah_blocks[][2] = { { 145, 180 }, { 182, 238 }, { 239, 239 }, { 243, 253 } };
 
-static short dumah_words[2000];
-static int dumah_count, dumah_statement;
-static int spoiled;             /* the scene has a voice line in place of this statement (0: none) */
-
-static void next_statement(const short *w, int n)
-{
-    static const short line[] = { GAME, ATTR(ATTR_VOICEPLAY), NUM(999), SET };
-
-    if (dumah_statement == spoiled && spoiled != 0)
-    {
-        w = line;
-        n = COUNT(line);
-    }
-    CHECK(dumah_count + n <= COUNT(dumah_words));
-    memcpy(dumah_words + dumah_count, w, (size_t)n * sizeof(short));
-    dumah_count += n;
-    dumah_statement++;
-}
-
-/* Statement `k` (0 is the DO). The statements before it are timers of 1 in a
- * block, and a voice line outside: no scene here may have the line. */
-static void statement(int k, const short *w, int n)
-{
-    static const short timer[] = { TIMER(1) }, line[] = { GAME, ATTR(ATTR_VOICEPLAY), NUM(999), SET };
-
-    while (dumah_statement < k)
-    {
-        int inside = 0;
-
-        for (int i = 0; i < COUNT(dumah_blocks); i++)
-        {
-            inside |= dumah_statement >= dumah_blocks[i][0] && dumah_statement <= dumah_blocks[i][1];
-        }
-        next_statement(inside ? timer : line, inside ? COUNT(timer) : COUNT(line));
-    }
-    CHECK(dumah_statement == k);
-    next_statement(w, n);
-}
-
-#define AT(k, ...) do { static const short w_[] = { __VA_ARGS__ }; statement(k, w_, COUNT(w_)); } while (0)
-
 /* The props of the scene, from object 2 on. The last one is Dumah, who has no
  * part in the reward scene. */
 enum { D_SOUNDS = 1, D_SOUL, D_BLAST = D_SOUL + 4, D_FLASH, D_HOST, D_CAMERA, D_DUMAH = D_CAMERA + 4, D_OBJECTS };
@@ -811,7 +479,8 @@ enum { D_SOUNDS = 1, D_SOUL, D_BLAST = D_SOUL + 4, D_FLASH, D_HOST, D_CAMERA, D_
 /* the words of nighta4's event -1, which have each object one time in the blocks */
 static void make_dumah_scene(int stranger)
 {
-    dumah_count = dumah_statement = 0;
+#define BLOCKS dumah_blocks, COUNT(dumah_blocks)
+    long_count = long_statement = 0;
     AT(0, DO);
     /* the data words have the values of script words (END and an object) */
     AT(2, CAMERA(ATTR_SHAKE), 5, 1, END);
@@ -855,6 +524,7 @@ static void make_dumah_scene(int stranger)
     AT(253, TIMER(14));
     AT(255, OBJ(D_DUMAH), ATTR(ATTR_HIDE), END);
     AT(256, DONE);
+#undef BLOCKS
 }
 
 /* nighta4: event -1 starts sound 3 of its second sound marker. `magic` is
@@ -886,7 +556,7 @@ static void make_dumah(int magic, int stranger)
         objects[D_SOUL + i] = object(im, EVENT_ID_INSTANCE, 0, im->unit, DUMAH_ID + i);
     }
     make_dumah_scene(stranger);
-    scene(im, -1, objects, D_OBJECTS, dumah_words, dumah_count);
+    scene(im, -1, objects, D_OBJECTS, long_words, long_count);
     {
         long multi = (long)get32(im->body + im->intros[1] + offsetof(Intro, multiSpline));
         long path = reserve(im, sizeof(Spline)), keys = reserve(im, soul_keys * (long)sizeof(SplineKey));
@@ -921,34 +591,6 @@ static void make_donor(int index, const unsigned char *data, long size)
     finish(im);
 }
 
-/* a .snf: its header, the count of sfx, their IDs and one zero ID */
-static void snf(int file, int first, int second, int third)
-{
-    unsigned char *p = sounds[file - SNF_FILE].data;
-    int count = (third != 0) ? 3 : 2;
-
-    put16(p + 0x0A, (unsigned int)count);
-    put16(p + 0x14, (unsigned int)first);
-    put16(p + 0x16, (unsigned int)second);
-    put16(p + 0x18, (unsigned int)third);
-    sounds[file - SNF_FILE].size = (0x14 + (count + 1) * 2 + 3) & ~3L;
-}
-
-/* One more sfx for a .smf: a record of 24 bytes with its ID and the size of
- * its wave, then the wave. `fill` is each other byte. */
-static void smf(int file, int id, int wave, int fill)
-{
-    unsigned char *p = sounds[file - SNF_FILE].data;
-    long at = (sounds[file - SNF_FILE].size != 0) ? sounds[file - SNF_FILE].size : 16;
-
-    CHECK(at + 24 + wave <= (long)sizeof(sounds[0].data));
-    put16(p + 8, get16(p + 8) + 1);
-    memset(p + at, fill, (size_t)(24 + wave));
-    put16(p + at, (unsigned int)id);
-    put32(p + at + 0x14, (unsigned long)wave);
-    sounds[file - SNF_FILE].size = at + 24 + wave;
-}
-
 enum { SHARED_RECORD = 16 + 24 + 8 + 24 + 12, SHARED_RECORD_SIZE = 24 + 4, DUMAH_RECORD = 16 + 24 + 8, DUMAH_RECORD_SIZE = 24 + 12 };
 
 static void make_images(void)
@@ -961,19 +603,19 @@ static void make_images(void)
     make_object(14);
     make_turelim();
     memset(sounds, 0, sizeof(sounds));
-    snf(TURELIM_SNF_FILE, 75, 41, 0);
-    smf(TURELIM_SMF_FILE, 75, 4, 0x11);
+    snf(&sounds[TURELIM_SNF_FILE - SNF_FILE], 75, 41, 0);
+    smf(&sounds[TURELIM_SMF_FILE - SNF_FILE], 75, 4, 0x11);
     /* nighta4's two headers: the builder gives them to mrlock6's bank */
-    snf(DUMAH_SNF_FILE, 900, DUMAH_SFX, SHARED_SFX);
+    snf(&sounds[DUMAH_SNF_FILE - SNF_FILE], 900, DUMAH_SFX, SHARED_SFX);
     memcpy(sounds[DUMAH_SNF_FILE - SNF_FILE].data, "FNSa\0\1\x78", 8);
-    smf(DUMAH_SMF_FILE, 900, 8, 0x33);
-    smf(DUMAH_SMF_FILE, DUMAH_SFX, 12, 0x44);
-    smf(DUMAH_SMF_FILE, SHARED_SFX, 4, 0x55);
+    smf(&sounds[DUMAH_SMF_FILE - SNF_FILE], 900, 8, 0x33);
+    smf(&sounds[DUMAH_SMF_FILE - SNF_FILE], DUMAH_SFX, 12, 0x44);
+    smf(&sounds[DUMAH_SMF_FILE - SNF_FILE], SHARED_SFX, 4, 0x55);
     memcpy(sounds[DUMAH_SMF_FILE - SNF_FILE].data, "FMSa\0\1\x78", 8);
-    snf(ROCK_SNF_FILE, 900, ROCK_SFX, 0);
-    smf(ROCK_SMF_FILE, ROCK_SFX, 8, 0x66);
-    snf(RUSH_SNF_FILE, 900, RUSH_SFX, 0);
-    smf(RUSH_SMF_FILE, RUSH_SFX, 4, 0x77);
+    snf(&sounds[ROCK_SNF_FILE - SNF_FILE], 900, ROCK_SFX, 0);
+    smf(&sounds[ROCK_SMF_FILE - SNF_FILE], ROCK_SFX, 8, 0x66);
+    snf(&sounds[RUSH_SNF_FILE - SNF_FILE], 900, RUSH_SFX, 0);
+    smf(&sounds[RUSH_SMF_FILE - SNF_FILE], RUSH_SFX, 4, 0x77);
     missing_file = -1;
     cut_file = -1;
 }
@@ -998,21 +640,6 @@ static struct
     long size;
 } built[OUT_COUNT];
 static int added;
-
-static unsigned char *file_of(const Image *im, long *size)
-{
-    long table = ((im->count + 512) / 512) * 512 * 4;
-    unsigned char *file = calloc(1, (size_t)(table + im->size));
-
-    put32(file, (unsigned long)im->count);
-    for (int i = 0; i < im->count; i++)
-    {
-        put32(file + 4 + 4 * i, (unsigned long)im->relocs[i]);
-    }
-    memcpy(file + table, im->body, (size_t)im->size);
-    *size = table + im->size;
-    return file;
-}
 
 static int file_number(const char *const *paths, int count, const char *path)
 {
@@ -1072,266 +699,40 @@ static int build(char *report, size_t size)
 
 /* --- the game around the event code --- */
 
-enum { TUREL_PROP, CHUNK_PROP, GATE_A_PROP, GATE_B_PROP, SOUL_PROP, SOUL_2_PROP, SOUL_3_PROP, SOUL_4_PROP, BLAST_PROP, FLASH_PROP, POSE_PROP, INSTANCES, EFFECTS = 16, VOICE_FRAMES = 170, REWARD_FRAMES = 493 };
+enum { TUREL_PROP, CHUNK_PROP, GATE_A_PROP, GATE_B_PROP, SOUL_PROP, SOUL_2_PROP, SOUL_3_PROP, SOUL_4_PROP, BLAST_PROP, FLASH_PROP, POSE_PROP, INSTANCES };
 
-static Level *levels[UNIT_COUNT];
-static void *buffers[UNIT_COUNT];
-static void *old_buffers[UNIT_COUNT];
-static Instance raziel;
-static Instance props[INSTANCES];
-static Object prop_object;
-static ObjectEffect effects[EFFECTS];
-static G2AnimKeylist *no_keylist;
-static InstanceList instance_list;
-static SplineDef spline_def;
-static int voice_frames;
-static int waited;
-static int place[3];            /* the last SetPositionData */
-static char trace[8192];
+#include "../common/event_game.h"
 
-/* one line of the trace, after the frames that passed since the last one */
-static void note(const char *format, ...)
+static int voice_length(int number)
 {
-    size_t used = strlen(trace);
-    va_list args;
-
-    if (waited > 0)
-    {
-        used += (size_t)snprintf(trace + used, sizeof(trace) - used, "wait %d\n", waited);
-        waited = 0;
-    }
-    va_start(args, format);
-    used += (size_t)vsnprintf(trace + used, sizeof(trace) - used, format, args);
-    va_end(args);
-    CHECK(used + 2 < sizeof(trace));
-    strcat(trace, "\n");
+    return (number == 430) ? 493 : 170;
 }
 
-static const char *name_of(Instance *instance)
-{
-    static char name[32];
-
-    if (instance == &raziel)
-    {
-        return "raziel";
-    }
-    snprintf(name, sizeof(name), "%s#%ld", instance->intro->name, instance->intro->intronum);
-    return name;
-}
-
-/* the intro that owns a camera path's MultiSpline */
-static const char *path_of(MultiSpline *multi)
-{
-    static char name[2][32];
-    static int turn;
-
-    turn ^= 1;
-    strcpy(name[turn], "-");
-    for (int u = 0; u < UNIT_COUNT && multi != NULL; u++)
-    {
-        for (int i = 0; levels[u] != NULL && i < levels[u]->numIntros; i++)
-        {
-            if (levels[u]->introList[i].multiSpline == multi)
-            {
-                snprintf(name[turn], sizeof(name[turn]), "%s#%ld", levels[u]->introList[i].name, levels[u]->introList[i].intronum);
-            }
-        }
-    }
-    return name[turn];
-}
-
-/* the marker of a sound, and the sound's number */
-static const char *sound_of(SoundInstance *soundInst)
-{
-    static char name[32];
-
-    for (int u = 0; u < UNIT_COUNT; u++)
-    {
-        for (int i = 0; i < levels[u]->NumberOfSFXMarkers; i++)
-        {
-            SFXMkr *marker = &levels[u]->SFXMarkerList[i];
-
-            if (soundInst >= marker->sfxTbl && soundInst < marker->sfxTbl + 4)
-            {
-                snprintf(name, sizeof(name), "%ld %d", marker->uniqueID, (int)(soundInst - marker->sfxTbl));
-                return name;
-            }
-        }
-    }
-    CHECK(!"a sound of no marker");
-    return NULL;
-}
-
-static Intro *find_intro(int unit, long id)
-{
-    for (int i = 0; i < levels[unit]->numIntros; i++)
-    {
-        if (levels[unit]->introList[i].UniqueID == id)
-        {
-            return &levels[unit]->introList[i];
-        }
-    }
-    return NULL;
-}
-
-static Event *find_event(int unit, int number)
-{
-    EventPointers *events = levels[unit]->PuzzleInstances;
-
-    for (int i = 0; i < events->numPuzzles; i++)
-    {
-        if (events->eventInstances[i]->eventNumber == number)
-        {
-            return events->eventInstances[i];
-        }
-    }
-    return NULL;
-}
-
-/* A built file, loaded as the game loads a level: relocated in place, the
- * body moved to the start. Every pointer the loader resolved must land in
- * the level. */
-static void load_unit(int unit)
-{
-    long size = built[unit].size, table, count, offset;
-    unsigned char *file = built[unit].data;
-    intptr_t *data, *moved;
-
-    count = (long)get32(file);
-    data = malloc((size_t)size);
-    memcpy(data, file, (size_t)size);
-    table = LOAD_RelocBinaryData(data, size);
-    CHECK(table == ((count + 512) / 512) * 512 * 4);
-    for (long i = 0; i < count; i++)
-    {
-        uintptr_t target = *(uintptr_t *)((char *)data + get32(file + 4 + 4 * i));
-        CHECK(target >= (uintptr_t)data && target <= (uintptr_t)data + (uintptr_t)(size - table));
-    }
-    /* The level's events move to a copy, as MEMPACK_RelocateAreaType moves a
-     * level. A list, an object or a script that two events share moves two
-     * times, and the scripts then fail. */
-    moved = malloc((size_t)size);
-    memcpy(moved, data, (size_t)size);
-    offset = (long)((char *)moved - (char *)data);
-    levels[unit] = (Level *)moved;
-    levels[unit]->PuzzleInstances = (EventPointers *)((char *)levels[unit]->PuzzleInstances + offset);
-    EVENT_UpdatePuzzlePointers(levels[unit]->PuzzleInstances, offset);
-    for (int i = 0; i < ((Level *)data)->PuzzleInstances->numPuzzles; i++)
-    {
-        memset(((Level *)data)->PuzzleInstances->eventInstances[i], 0xEE, sizeof(Event));     /* the old events */
-    }
-    buffers[unit] = moved;
-    old_buffers[unit] = data;       /* the intros and the terrain stay here */
-    CHECK(levels[unit]->streamUnitID == images[unit].unit);
-}
-
-/* The four units as loaded stream units, with an instance for each prop of
- * the scripts. Raziel is in mrlock6, and Turel is an instance of mrlock13. */
+/* The four units, loaded. Raziel is in mrlock6, and Turel is an instance of mrlock13. */
 static void start_game(void)
 {
-    static const struct { int unit; long id; } prop[INSTANCES] =
+    static const Prop prop[INSTANCES] =
     {
         { BELOW_INDEX, TUREL_ID }, { ARENA_INDEX, CHUNK_ID }, { ARENA_INDEX, GATE_A_ID }, { ARENA_INDEX, GATE_B_ID },
         { ARENA_INDEX, SOUL_ID }, { ARENA_INDEX, SOUL_ID + 1 }, { ARENA_INDEX, SOUL_ID + 2 }, { ARENA_INDEX, SOUL_ID + 3 },
         { ARENA_INDEX, BLAST_ID }, { ARENA_INDEX, FLASH_ID }, { ARENA_INDEX, POSE_ID },
     };
 
-    memset(&StreamTracker, 0, sizeof(StreamTracker));
-    memset(&gameTrackerX, 0, sizeof(gameTrackerX));
-    memset(&theCamera, 0, sizeof(theCamera));
-    memset(&raziel, 0, sizeof(raziel));
-    memset(props, 0, sizeof(props));
-    memset(&instance_list, 0, sizeof(instance_list));
-    trace[0] = 0;
-    voice_frames = 0;
-    waited = 0;
-    prop_object.numberOfEffects = EFFECTS;
-    prop_object.effectList = effects;
-    prop_object.animList = &no_keylist;     /* an object with animations */
-    gameTrackerX.playerInstance = &raziel;
-    gameTrackerX.instanceList = &instance_list;
-    gameTrackerX.timeMult = 4096;
-    gameTrackerX.debugFlags = 0x80000;      /* voices on */
-    raziel.currentStreamUnitID = images[ARENA_INDEX].unit;
-    raziel.object = &prop_object;
-    EVENT_Init();
-
     for (int u = 0; u < UNIT_COUNT; u++)
     {
-        free(buffers[u]);
-        free(old_buffers[u]);
-        load_unit(u);
-        StreamTracker.StreamList[u].used = 2;
-        StreamTracker.StreamList[u].StreamUnitID = images[u].unit;
-        StreamTracker.StreamList[u].level = levels[u];
-        /* an intro with no object, as LoadLevelObjects (STREAM.c) marks the
-         * markers and the camera paths (the props lose the mark below) */
-        for (int i = 0; i < levels[u]->numIntros; i++)
-        {
-            levels[u]->introList[i].flags |= 0x4000;
-            levels[u]->introList[i].position.z += (u == ARENA_INDEX) ? unit_z : 0;
-        }
+        load_unit(u, built[u].data, built[u].size);
+        CHECK(levels[u]->streamUnitID == images[u].unit);
     }
-    for (int i = 0; i < INSTANCES; i++)
+    start_units(prop);
+    for (int i = 0; i < levels[ARENA_INDEX]->numIntros; i++)
     {
-        Intro *in = find_intro(prop[i].unit, prop[i].id);
-
-        CHECK(in != NULL);
-        in->flags &= ~0x4000;
-        props[i].intro = in;
-        props[i].introUniqueID = in->UniqueID;
-        props[i].object = &prop_object;
-        props[i].currentStreamUnitID = images[prop[i].unit].unit;
-        props[i].flags = (in->flags & 0x80) ? 0x800 : 0;      /* INSTANCE_IntroduceInstance */
-        props[i].next = (i + 1 < INSTANCES) ? &props[i + 1] : NULL;
-    }
-    instance_list.first = props;
-    for (int u = 0; u < UNIT_COUNT; u++)
-    {
-        EVENT_AddStreamToInstanceList(&StreamTracker.StreamList[u]);
+        levels[ARENA_INDEX]->introList[i].position.z += unit_z;
     }
     for (int i = 0; i < levels[ARENA_INDEX]->terrain->numBSPTrees; i++)
     {
         levels[ARENA_INDEX]->terrain->BSPTreeArray[i].globalOffset.z = unit_z;
     }
     levels[ARENA_INDEX]->waterZLevel = LOADED_Z + unit_z;
-}
-
-/* `frames` of the game's event processing. The game moves the water before the
- * scripts (GAMELOOP_Process), so its first step comes one frame later there. */
-static void run(int frames)
-{
-    for (int f = 0; f < frames; f++)
-    {
-        for (int u = 0; u < UNIT_COUNT; u++)
-        {
-            EVENT_ProcessEvents(levels[u]->PuzzleInstances, levels[u]);
-        }
-        EVENT_DoProcess();
-        /* PLAYTO gives an instance its last frame. The line comes after the
-         * frame's other lines. */
-        for (int i = 0; i < INSTANCES; i++)
-        {
-            if (props[i].targetFrame != 0)
-            {
-                note("play %s to %d", name_of(&props[i]), props[i].targetFrame);
-                props[i].targetFrame = 0;
-            }
-        }
-        voice_frames -= (voice_frames > 0);
-        waited++;
-    }
-}
-
-static void expect(const char *expected)
-{
-    if (strcmp(trace, expected) != 0)
-    {
-        fprintf(stderr, "%s %s: the trace is\n%s", VARIANT, scenario, trace);
-    }
-    CHECK(strcmp(trace, expected) == 0);
-    trace[0] = 0;
-    waited = 0;
 }
 
 /* the builder's files from fresh images with `change`, loaded */
@@ -1529,16 +930,6 @@ static void check_intro_music(void)
     expect("wait 29\n"
            "music 13\n"
            "post raziel 4000e 0\n");
-}
-
-/* a point of an intro's path from `base`, as the game's spline code reads it */
-static void check_point(Intro *in, int frame, const short *base, int x, int y, int z)
-{
-    Spline *path = in->multiSpline->positional;
-    SVector point;
-
-    CHECK(SplineSetDef2FrameNumber(path, &spline_def, frame) == 0 && SplineGetData(path, &spline_def, &point) != 0);
-    CHECK(abs(point.x - base[0] - x) <= 1 && abs(point.y - base[1] - y) <= 1 && abs(point.z - base[2] - z) <= 1);
 }
 
 /* The new intros, as the game's loader reads them. Each place is from the
@@ -1791,9 +1182,10 @@ static void check_end(void)
     for (int i = 0; i < 4; i++)
     {
         break_pillars(0xF & ~(1 << i));
-        run(40);
+        run(300);
         expect("");
     }
+    CHECK((tree(GATE_A_TREE)->flags & 0x3) == 0 && (tree(GATE_B_TREE)->flags & 0x3) == 0 && fight->eventVariables[0] == 1);
     break_pillars(0xF);
     fight->eventVariables[0] = 0;       /* not in the fight */
     run(40);
@@ -1956,185 +1348,99 @@ static void check_end(void)
     expect("");
 }
 
-/* the gates stay shut in the fight, and the debug key's flood stays dead */
-static void check_fight(void)
+/* --- refusals --- */
+
+static void few_clips(int clips) { make_object(clips); }
+static void few_kinds(int kinds) { make_monster(&images[OBJECT_INDEX], 14, turel_combat, kinds); }
+static void few_turelim_clips(int clips) { put16(images[TURELIM_INDEX].body + offsetof(Object, numAnims), (unsigned int)clips); }
+static void few_turelim_kinds(int kinds) { images[TURELIM_INDEX].body[get32(images[TURELIM_INDEX].body + offsetof(Object, data)) + offsetof(MonsterAttributes, numSubAttributes)] = (unsigned char)kinds; }
+static void silent_turelim(int clip) { silent = clip; make_turelim(); silent = -1; }
+static void other_arena(int lack) { make_arena(lack); }
+static void other_chute(int page) { chute_page = page; make_arena(AS_THE_DISC); chute_page = 0x8; }
+static void other_unit(int image) { put32(images[image].body + offsetof(Level, streamUnitID), 77); }
+static void has_music(int image) { put32(images[image].body + offsetof(Level, dynamicMusicName), 0x40); }
+static void no_file(int file) { missing_file = file; }
+static void no_pointer_table(int file) { cut_file = file; }
+static void short_sounds(int file) { sounds[file - SNF_FILE].size = (file == DUMAH_SNF_FILE) ? 0x10 : 0x0C; }
+static void empty_sounds(int file) { sounds[file - SNF_FILE].size = 0; }
+static void no_donor_sound(int file) { sounds[file - SNF_FILE].data[0x16]++; }
+static void other_magic(int magic) { make_dumah(magic, 0); }
+static void stranger_in_scene(int stranger) { make_dumah(0xBE, stranger); }
+static void lacking_dumah(int statement) { spoiled = statement; make_dumah(0xBE, 0); spoiled = 0; }
+static void soul_with_keys(int keys) { soul_keys = keys; make_dumah(0xBE, 0); soul_keys = 15; }
+static void soul_that_waits(int frames) { soul_waits = frames; make_dumah(0xBE, 0); soul_waits = 50; }
+static void soul_that_starts(int frames) { soul_first = frames; make_dumah(0xBE, 0); soul_first = 14; }
+
+/* the scene's event has fewer objects than its script names */
+static void short_dumah_list(int objects) { put16(images[DUMAH_INDEX].body + images[DUMAH_INDEX].events[0] + 2, (unsigned int)objects); }
+
+static void other_dumah_marker(int num)
 {
-    build_and_start("the fight", NULL);
-    load_arena();
-    break_pillars(0x7);
-    run(300);
-    expect("camera distance 1250\n"
-           "camera smooth 45\n"
-           "camera mode 4\n");
-    CHECK((tree(GATE_A_TREE)->flags & 0x3) == 0 && (tree(GATE_B_TREE)->flags & 0x3) == 0);
-    CHECK(find_event(ARENA_INDEX, 1)->eventVariables[0] == 1);
+    unsigned char *body = images[DUMAH_INDEX].body;
+
+    put32(body + get32(body + offsetof(Level, introList)) + offsetof(Intro, intronum), (unsigned long)num);
 }
 
-static void check_refusal(const char *name, void (*change)(void), const char *why)
-{
-    char report[256];
+#define ARENA_REFUSAL "\\kain2\\area\\mrlock\\bin\\mrlock6.drm isn't in the Lost Levels as expected"
 
-    scenario = name;
-    make_images();
-    change();
-    CHECK(build(report, sizeof(report)) == 0 && added == 0);
-    if (strcmp(report, why) != 0)
+static const Refusal refusals[] =
+{
+    { "his object lacks a clip", few_clips, 10, OBJECT_REFUSAL },
+    { "his object has no combat data", few_kinds, 1, OBJECT_REFUSAL },
+    { "the Turelim lacks a clip", few_turelim_clips, TURELIM_CLIPS - 1, OBJECT_REFUSAL },
+    { "a clip of the Turelim lacks a sound", silent_turelim, 14, OBJECT_REFUSAL },
+    { "the Turelim has one kind", few_turelim_kinds, 1, OBJECT_REFUSAL },
+    { "Turel's scene has another number", other_arena, NO_INTRO_END, ARENA_REFUSAL },
+    { "Turel's scene does not give control", other_arena, NO_CONTROL, ARENA_REFUSAL },
+    { "Turel's scene sets a music", other_arena, HAS_MODIFIER, ARENA_REFUSAL },
+    { "event 6 has no camera at statement 17", other_arena, FLOOD_NO_CAMERA, REFUSAL },
+    { "event 6 has another camera for the ceiling", other_arena, FLOOD_OTHER_CAMERA, REFUSAL },
+    { "event 6 has no timer at statement 53", other_arena, FLOOD_NO_TIMER, REFUSAL },
+    { "event 6 does not move the water at statement 58", other_arena, FLOOD_NO_WATER, REFUSAL },
+    { "event 6 has two actions", other_arena, FLOOD_TWO_ACTIONS, REFUSAL },
+    { "event 3 has no debug key", other_arena, GATE_A_NO_KEY, REFUSAL },
+    { "event 4 has no debug key", other_arena, GATE_B_NO_KEY, REFUSAL },
+    { "event 1 sets no camera", other_arena, RESET_NO_CAMERA, REFUSAL },
+    { "event 1 sets no water level", other_arena, RESET_NO_LEVEL, REFUSAL },
+    { "mrlock6 has another ID", other_unit, ARENA_INDEX, REFUSAL },
+    { "mrlock13 has another ID", other_unit, BELOW_INDEX, REFUSAL },
+    { "nighta4's scene names an object that its event lacks", short_dumah_list, D_OBJECTS - 1, REFUSAL },
+    { "nighta4's scene has Dumah in a block", stranger_in_scene, 1, REFUSAL },
+    { "nighta4's marker has no sound data", other_magic, 0, REFUSAL },
+    { "nighta4.snf has no header", short_sounds, DUMAH_SNF_FILE, REFUSAL },
+    { "nighta4.smf has no header", short_sounds, DUMAH_SMF_FILE, REFUSAL },
+    { "nighta4's souls have 14 keys", soul_with_keys, 14, REFUSAL },
+    { "nighta4's souls end at another frame", soul_that_waits, 51, REFUSAL },
+    { "nighta4's souls have a key with no frames", soul_that_starts, 0, REFUSAL },
+    { "nighta4 has no marker for Raziel", other_dumah_marker, 4, REFUSAL },
+    { "skinnr1's bank lacks the sound", no_donor_sound, ROCK_SNF_FILE, REFUSAL },
+    { "nighta5's bank lacks the sound", no_donor_sound, RUSH_SNF_FILE, REFUSAL },
+    { "the chute has another texture page", other_chute, 0xA, "the water of mrlock6 isn't as expected" },
+};
+
+/* each file: it is missing, and what else can be wrong with one of its kind */
+static void check_files(void)
+{
+    char why[160];
+
+    for (int i = 0; i < FILE_COUNT; i++)
     {
-        fprintf(stderr, "%s %s: \"%s\"\n", VARIANT, name, report);
+        snprintf(why, sizeof(why), (i < UNIT_COUNT || i == OBJECT_INDEX) ? "%s isn't in the Lost Levels as expected" : "%s isn't on the disc as expected", read_paths[i]);
+        check_refusal(&(Refusal){ "a file is missing", no_file, i, why });
+        if (i < UNIT_COUNT)
+        {
+            check_refusal(&(Refusal){ "a unit names a music", has_music, i, why });
+            check_refusal(&(Refusal){ "a unit has no pointer table", no_pointer_table, i, why });
+        }
+        if (i >= SNF_FILE)
+        {
+            check_refusal(&(Refusal){ "a sound file is empty", empty_sounds, i, why });
+        }
     }
-    CHECK(strcmp(report, why) == 0);
-}
-
-static int variant;
-
-static void few_clips(void)
-{
-    make_object(10);
-}
-
-static void no_combat_data(void)
-{
-    make_monster(&images[OBJECT_INDEX], 14, turel_combat, 1);
-}
-
-static void few_turelim_clips(void)
-{
-    put16(images[TURELIM_INDEX].body + offsetof(Object, numAnims), TURELIM_CLIPS - 1);
-}
-
-static void silent_turelim(void)
-{
-    silent = 14;
-    make_turelim();
-    silent = -1;
-}
-
-static void no_grown_turelim(void)
-{
-    Image *im = &images[TURELIM_INDEX];
-
-    im->body[get32(im->body + offsetof(Object, data)) + offsetof(MonsterAttributes, numSubAttributes)] = 1;
-}
-
-static void stranger_in_scene(void)
-{
-    make_dumah(0xBE, 1);
-}
-
-/* the scene's event has one object less than its script names */
-static void short_dumah_list(void)
-{
-    Image *im = &images[DUMAH_INDEX];
-
-    put16(im->body + im->events[0] + 2, D_OBJECTS - 1);
-}
-
-static void lacking_dumah(void)
-{
-    spoiled = variant;
-    make_dumah(0xBE, 0);
-    spoiled = 0;
-}
-
-static void arena_variant(void)
-{
-    make_arena(variant);
-}
-
-static int changed;
-
-static void other_unit(void)
-{
-    put32(images[changed].body + offsetof(Level, streamUnitID), 77);
-}
-
-static void no_file(void)
-{
-    missing_file = changed;
-}
-
-static void no_pointer_table(void)
-{
-    cut_file = changed;
-}
-
-static void has_music(void)
-{
-    put32(images[changed].body + offsetof(Level, dynamicMusicName), 0x40);
-}
-
-static void empty_file(void)
-{
-    sounds[changed - SNF_FILE].size = 0;
-}
-
-static void no_sound_data(void)
-{
-    make_dumah(0, 0);
-}
-
-static void short_dumah_ids(void)
-{
-    sounds[DUMAH_SNF_FILE - SNF_FILE].size = 0x10;
-}
-
-static void short_dumah_waves(void)
-{
-    sounds[DUMAH_SMF_FILE - SNF_FILE].size = 0x0C;
-}
-
-static void short_soul(void)
-{
-    soul_keys = 14;
-    make_dumah(0xBE, 0);
-    soul_keys = 15;
-}
-
-static void long_soul(void)
-{
-    soul_waits = 51;
-    make_dumah(0xBE, 0);
-    soul_waits = 50;
-}
-
-static void still_soul(void)
-{
-    soul_first = 0;
-    make_dumah(0xBE, 0);
-    soul_first = 14;
-}
-
-static void no_dumah_ledge(void)
-{
-    Image *im = &images[DUMAH_INDEX];
-
-    put32(im->body + get32(im->body + offsetof(Level, introList)) + offsetof(Intro, intronum), 4);
-}
-
-static void no_donor_sound(void)
-{
-    sounds[((changed == ROCK_INDEX) ? ROCK_SNF_FILE : RUSH_SNF_FILE) - SNF_FILE].data[0x16]++;
-}
-
-static void other_chute(void)
-{
-    chute_page = 0xA;
-    make_arena(AS_THE_DISC);
-    chute_page = 0x8;
 }
 
 int main(void)
 {
-    static const struct { int lack; const char *name; } scenes[] =
-    {
-        { FLOOD_NO_CAMERA, "event 6 has no camera at statement 17" },
-        { FLOOD_OTHER_CAMERA, "event 6 has another camera for the ceiling" }, { FLOOD_NO_TIMER, "event 6 has no timer at statement 53" },
-        { FLOOD_NO_WATER, "event 6 does not move the water at statement 58" }, { FLOOD_TWO_ACTIONS, "event 6 has two actions" },
-        { GATE_A_NO_KEY, "event 3 has no debug key" }, { GATE_B_NO_KEY, "event 4 has no debug key" },
-        { RESET_NO_CAMERA, "event 1 sets no camera" }, { RESET_NO_LEVEL, "event 1 sets no water level" },
-    };
-    char why[160];
-
     check_build();
     check_clip_sounds();
     check_evade();
@@ -2145,374 +1451,20 @@ int main(void)
     check_water();
     check_end();
     check_height(200, -1464);
-    check_fight();
-
-    for (changed = 0; changed < FILE_COUNT; changed++)
+    check_files();
+    for (int i = 0; i < COUNT(refusals); i++)
     {
-        snprintf(why, sizeof(why), (changed < UNIT_COUNT || changed == OBJECT_INDEX) ? "%s isn't in the Lost Levels as expected" : "%s isn't on the disc as expected",
-                 read_paths[changed]);
-        check_refusal("a file is missing", no_file, why);
-        if (changed < UNIT_COUNT)
-        {
-            check_refusal("a unit names a music", has_music, why);
-            check_refusal("a unit has no pointer table", no_pointer_table, why);
-        }
-        if (changed >= SNF_FILE)
-        {
-            check_refusal("a sound file is empty", empty_file, why);
-        }
+        check_refusal(&refusals[i]);
     }
-    check_refusal("his object lacks a clip", few_clips, OBJECT_REFUSAL);
-    check_refusal("his object has no combat data", no_combat_data, OBJECT_REFUSAL);
-    check_refusal("the Turelim lacks a clip", few_turelim_clips, OBJECT_REFUSAL);
-    check_refusal("a clip of the Turelim lacks a sound", silent_turelim, OBJECT_REFUSAL);
-    check_refusal("the Turelim has one kind", no_grown_turelim, OBJECT_REFUSAL);
-    snprintf(why, sizeof(why), "%s isn't in the Lost Levels as expected", read_paths[ARENA_INDEX]);
-    for (variant = NO_INTRO_END; variant <= HAS_MODIFIER; variant++)
-    {
-        check_refusal("Turel's scene is not as expected", arena_variant, why);
-    }
-    for (int i = 0; i < COUNT(scenes); i++)
-    {
-        variant = scenes[i].lack;
-        check_refusal(scenes[i].name, arena_variant, REFUSAL);
-    }
-    for (changed = ARENA_INDEX; changed <= BELOW_INDEX; changed++)
-    {
-        check_refusal("a unit has another ID", other_unit, REFUSAL);
-    }
-    check_refusal("nighta4's scene names an object that its event lacks", short_dumah_list, REFUSAL);
-    check_refusal("nighta4's scene has Dumah in a block", stranger_in_scene, REFUSAL);
     for (int i = 0; i < 2 * COUNT(dumah_blocks); i++)
     {
-        variant = dumah_blocks[i / 2][i % 2];
-        check_refusal("nighta4's scene lacks an end of a block", lacking_dumah, REFUSAL);
+        check_refusal(&(Refusal){ "nighta4's scene lacks an end of a block", lacking_dumah, dumah_blocks[i / 2][i % 2], REFUSAL });
     }
-    check_refusal("nighta4's marker has no sound data", no_sound_data, REFUSAL);
-    check_refusal("nighta4.snf has no header", short_dumah_ids, REFUSAL);
-    check_refusal("nighta4.smf has no header", short_dumah_waves, REFUSAL);
-    check_refusal("nighta4's souls have 14 keys", short_soul, REFUSAL);
-    check_refusal("nighta4's souls end at another frame", long_soul, REFUSAL);
-    check_refusal("nighta4's souls have a key with no frames", still_soul, REFUSAL);
-    check_refusal("nighta4 has no marker for Raziel", no_dumah_ledge, REFUSAL);
-    for (changed = ROCK_INDEX; changed <= RUSH_INDEX; changed++)
-    {
-        check_refusal("a donor's bank lacks the sound", no_donor_sound, REFUSAL);
-    }
-    check_refusal("the chute has another texture page", other_chute, "the water of mrlock6 isn't as expected");
 
-    for (int u = 0; u < UNIT_COUNT; u++)
-    {
-        free(buffers[u]);
-        free(old_buffers[u]);
-    }
+    free_units();
     for (int i = 0; i < OUT_COUNT; i++)
     {
         free(built[i].data);
     }
     return 0;
-}
-
-/* --- the game's functions the event code calls --- */
-
-StreamUnit *STREAM_GetStreamUnitWithID(long id)
-{
-    for (int u = 0; u < UNIT_COUNT; u++)
-    {
-        if (StreamTracker.StreamList[u].used == 2 && StreamTracker.StreamList[u].StreamUnitID == id)
-        {
-            return &StreamTracker.StreamList[u];
-        }
-    }
-    return NULL;
-}
-
-Level *STREAM_GetLevelWithID(long id)
-{
-    StreamUnit *unit = STREAM_GetStreamUnitWithID(id);
-
-    return (unit != NULL) ? unit->level : NULL;
-}
-
-/* the unit of an intro */
-StreamUnit *STREAM_WhichUnitPointerIsIn(void *pointer)
-{
-    for (int u = 0; u < UNIT_COUNT; u++)
-    {
-        if ((Intro *)pointer >= levels[u]->introList && (Intro *)pointer < levels[u]->introList + levels[u]->numIntros)
-        {
-            return &StreamTracker.StreamList[u];
-        }
-    }
-    CHECK(!"an intro of no unit");
-    return NULL;
-}
-
-Intro *INSTANCE_FindIntro(long areaID, long introUniqueID)
-{
-    for (int u = 0; u < UNIT_COUNT; u++)
-    {
-        if (levels[u] != NULL && levels[u]->streamUnitID == areaID)
-        {
-            return find_intro(u, introUniqueID);
-        }
-    }
-    return NULL;
-}
-
-/* Raziel's handler of 0x40015 adds its data to Raziel.Abilities (RAZIEL.c) */
-void INSTANCE_Post(Instance *Inst, int Message, intptr_t Data)
-{
-    if (Message == 0x8000008 || Message == 0x40003)     /* an animation: its stub wrote the line */
-    {
-        return;
-    }
-    if (Message == 0x4000A || Message == 0x4000B)
-    {
-        note("%s %s %d %d %d", (Message == 0x4000A) ? "position" : "rotation", name_of(Inst), place[0], place[1], place[2]);
-        return;
-    }
-    note("post %s %x %ld", name_of(Inst), Message, (long)Data);
-}
-
-void INSTANCE_Broadcast(Instance *sender, long whatAmIMask, int Message, intptr_t Data)
-{
-    CHECK(sender == NULL);
-    note("broadcast %ld %x %ld", whatAmIMask, Message, (long)Data);
-}
-
-void ScriptKillInstance(Instance *instance, int effect)
-{
-    note("kill %s %d", name_of(instance), effect);
-}
-
-void SOUND_SetMusicModifier(long modifier)
-{
-    note("music %ld", modifier);
-}
-
-void FX_StartInstanceEffect(Instance *instance, ObjectEffect *effect, int InitFlag)
-{
-    CHECK(InitFlag == 0);
-    note("effect %s %d %s", name_of(instance), (int)(effect - effects), (instance->flags & 0x800) ? "hidden" : "shown");
-}
-
-void CAMERA_SetMode(Camera *camera, long mode)
-{
-    CHECK(camera == &theCamera);
-    if (mode != 5)
-    {
-        note("camera mode %ld", mode);
-        return;
-    }
-    note("camera %s %s", path_of(camera->Spline00), path_of(camera->Spline01));
-    camera->Spline00 = camera->Spline01 = NULL;
-}
-
-void CAMERA_SetSmoothValue(Camera *camera, long smooth)
-{
-    (void)camera;
-    if (smooth != 0)
-    {
-        note("camera smooth %ld", smooth);
-    }
-}
-
-void CAMERA_Adjust_distance(Camera *camera, long dist)
-{
-    (void)camera;
-    note("camera distance %ld", dist);
-}
-
-void CAMERA_SetInstanceFocus(Camera *camera, Instance *instance)
-{
-    (void)camera;
-    note("focus %s", name_of(instance));
-}
-
-void CAMERA_SetShake(Camera *camera, long shake, long scale)
-{
-    CHECK(camera == &theCamera);
-    note("shake %ld %ld", shake, scale);
-}
-
-void CAMERA_RestoreMode(Camera *camera)
-{
-    (void)camera;
-    note("camera restore");
-}
-
-void LOAD_PlayXA(int number)
-{
-    note("voice %d", number);
-    voice_frames = (number == 430) ? REWARD_FRAMES : VOICE_FRAMES;
-}
-
-int LOAD_IsXAInQueue(void)
-{
-    return voice_frames > 0;
-}
-
-int VOICEXA_IsPlaying(void)
-{
-    return (voice_frames > 0) ? 2 : 0;
-}
-
-void GAMEPAD_Shock(int motor0_speed, int motor0_time, int motor1_speed, int motor1_time)
-{
-    note("shock %d %d %d %d", motor0_speed, motor0_time, motor1_speed, motor1_time);
-}
-
-int SOUND_IsInstanceSoundLoaded(unsigned char *sfxFileData, long soundNumber)
-{
-    (void)sfxFileData;
-    (void)soundNumber;
-    return 1;
-}
-
-void SOUND_StartInstanceSound(SoundInstance *soundInst)
-{
-    note("sound %s start", sound_of(soundInst));
-}
-
-void SOUND_StopInstanceSound(SoundInstance *soundInst)
-{
-    note("sound %s stop", sound_of(soundInst));
-}
-
-void SOUND_SetInstanceSoundVolume(SoundInstance *soundInst, long volumeChangeAmt, long time)
-{
-    note("sound %s volume %ld %ld", sound_of(soundInst), volumeChangeAmt, time);
-}
-
-void SOUND_SetInstanceSoundPitch(SoundInstance *soundInst, long pitchChangeAmt, long time)
-{
-    note("sound %s pitch %ld %ld", sound_of(soundInst), pitchChangeAmt, time);
-}
-
-intptr_t SetAnimationInstanceSwitchData(Instance *instance, int anim, int frame, int frames, int mode)
-{
-    CHECK(frame == 0);
-    note("animation %s %d frames %d mode %d", name_of(instance), anim, frames, mode);
-    return 0;
-}
-
-intptr_t SetActionPlayHostAnimationData(Instance *instance, Instance *host, int newAnim, int newFrame, int frames, int mode)
-{
-    CHECK(instance == &raziel && frames == 0);
-    note("host animation raziel %s %d frame %d mode %d", name_of(host), newAnim, newFrame, mode);
-    return 0;
-}
-
-MultiSpline *SCRIPT_GetMultiSpline(Instance *instance, unsigned long *isParent, unsigned long *isClass)
-{
-    *isParent = *isClass = 0;
-    return instance->intro->multiSpline;
-}
-
-SplineDef *SCRIPT_GetPosSplineDef(Instance *instance, MultiSpline *multi, unsigned long isParent, unsigned long isClass)
-{
-    (void)instance;
-    (void)multi;
-    (void)isParent;
-    (void)isClass;
-    return &spline_def;
-}
-
-void SCRIPT_InstanceSplineSet(Instance *instance, short frameNum, SplineDef *splineDef, SplineDef *rsplineDef, SplineDef *ssplineDef)
-{
-    (void)splineDef;
-    (void)rsplineDef;
-    (void)ssplineDef;
-    note("spline %s frame %d", name_of(instance), frameNum);
-}
-
-int SCRIPT_GetSplineFrameNumber(Instance *instance, SplineDef *splineDef)
-{
-    (void)instance;
-    (void)splineDef;
-    return 0;
-}
-
-/* the doors have no keys in the test's levels */
-short SCRIPTCountFramesInSpline(Instance *instance)
-{
-    Spline *path = instance->intro->multiSpline->positional;
-    short frames = (path != NULL) ? 0 : 100;
-
-    for (int i = 0; path != NULL && i < path->numkeys; i++)
-    {
-        frames += path->key[i].count;
-    }
-    return frames;
-}
-
-uintptr_t INSTANCE_Query(Instance *Inst, int Query)
-{
-    (void)Inst;
-    (void)Query;
-    return 0;
-}
-
-intptr_t SetPositionData(int x, int y, int z)
-{
-    place[0] = x;
-    place[1] = y;
-    place[2] = z;
-    return 0;
-}
-
-long port_uncut_forge_voice(long number)
-{
-    return number;
-}
-
-/* not reached by these scripts */
-#define UNUSED(signature) signature { CHECK(!"called"); }
-#define UNUSED_VALUE(signature) signature { CHECK(!"called"); return 0; }
-
-UNUSED_VALUE(int port_rcos(int a))
-UNUSED_VALUE(MATRIX *RotMatrixZYX(SVECTOR *r, MATRIX *m))
-UNUSED(void G2Quat_Slerp_VM(long ratio, G2Quat *quatA, G2Quat *quatB, G2Quat *quatOut, int spin))
-UNUSED(void G2Quat_ToEuler(G2Quat *quat, G2EulerAngles *euler, int order))
-UNUSED(void CAMERA_Adjust_roll(long roll_degrees, int frames))
-UNUSED(void CAMERA_Adjust_rotation(Camera *camera, long rotation))
-UNUSED(void CAMERA_Adjust_tilt(Camera *camera, long tilt))
-UNUSED(void CINE_PlayIngame(int number))
-UNUSED(void COLLIDE_HandleSignal(Instance *instance, Signal *signal, long numSignals, int dontForceDoSignal))
-UNUSED(void COLLIDE_UpdateAllTransforms(Instance *instance, SVECTOR *offset))
-UNUSED(void DisplayHintBox(int len, int y))
-UNUSED(void FONT_FontPrintCentered(char *text, long y))
-UNUSED_VALUE(int FONT_GetStringWidth(char *str))
-UNUSED(void FX_Start_Rain(int percent))
-UNUSED(void FX_Start_Snow(int percent))
-UNUSED_VALUE(int GAMELOOP_GetTimeOfDay(void))
-UNUSED(void GAMELOOP_SetGameTime(long timeOfDay))
-UNUSED_VALUE(char *localstr_get(localstr_t id))
-UNUSED_VALUE(int PHYSOBS_CheckObjectAxisAlignment(MATRIX *m0, MATRIX *m1, SVector *axis))
-UNUSED(void SAVE_DeleteSavedEvent(long areaID, long eventNumber))
-UNUSED_VALUE(void *SAVE_GetSavedBlock(long saveType, long extraSize))
-UNUSED_VALUE(SavedBasic *SAVE_GetSavedEvent(long areaID, long eventNumber))
-UNUSED_VALUE(SavedBasic *SAVE_GetSavedNextEvent(long areaID, SavedBasic *curSave))
-UNUSED(void SAVE_SetDeadDeadBit(int uniqueID, long set))
-UNUSED(void SAVE_UndestroyInstance(Instance *instance))
-UNUSED_VALUE(intptr_t SetMonsterAlarmData(Instance *sender, Position *position, int type))
-UNUSED_VALUE(intptr_t SetObjectData(int x, int y, int PathNumber, Instance *Force, int node))
-UNUSED_VALUE(MultiSignal *SIGNAL_FindSignal(Level *level, long id))
-UNUSED(void SOUND_ResetMusicModifier(long modifier))
-UNUSED(void SOUND_SetVoiceVolume(int newVolume))
-UNUSED_VALUE(int STREAM_IsMorphInProgress(void))
-UNUSED(void VM_ProcessVMObjectSetColor_S(Level *level, VMObject *vmobject))
-UNUSED(void VM_VMObjectSetTable(Level *level, VMObject *vmobject, int table))
-UNUSED_VALUE(Instance *INSTANCE_FindWithName(long areaID, char *instanceName, Instance *startInstance))
-UNUSED_VALUE(Instance *INSTANCE_IntroduceInstance(Intro *intro, short streamUnitID))
-
-/* PsyCross's library also has GUI references. The fixture never opens it. */
-void port_osd_note(const char *format, ...) { (void)format; }
-void PsyX_PortVideoHotkey(int scancode) { (void)scancode; }
-void PsyX_PortCycleDisplay(void) {}
-int port_feedback_allowed(int y) { (void)y; return 0; }
-void port_save_screenshot(const unsigned char *rgba, int width, int height)
-{
-    (void)rgba; (void)width; (void)height;
 }
