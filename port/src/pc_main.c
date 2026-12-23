@@ -333,6 +333,16 @@ int main(int argc, char **argv)
         port_start_logging();
     }
 
+#ifdef VERSION_JLY14
+    /* The cut content goes into the retail game. */
+    if (port_has_flag("-uncut"))
+    {
+        printf("[rewraithed] -uncut is off, it needs the Retail version of the game\n");
+        drop_flag("-uncut");
+        argc = port_argc;
+    }
+#endif
+
     /* -uncut requires the prototypes' discs in the proto folder. February's has
      * the snow canyon and its caves. April's has the Spirit Glyph's cast and
      * icon, and the way to the Oracle's Cave. It also requires the Lost Levels,

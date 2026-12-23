@@ -14,12 +14,17 @@ add_test(NAME proto_disc COMMAND ${PORT_TEST_RUNNER} $<TARGET_FILE:test_proto_di
 add_test(NAME launcher COMMAND "${CMAKE_BINARY_DIR}/launcher/test_launcher")
 set_tests_properties(launcher PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;SDL_VIDEODRIVER=dummy")
 
-# game_regression(<name> <source> "<game modules>" [SOURCES <file>...] [WRAP <function>...] [HASM] [PARTIAL])
+# game_regression(<name> <source> "<game modules>" [SOURCES <file>...] [WRAP <function>...] [HASM] [PARTIAL] [RETAIL])
 # Recompile the selected modules of each game with a trap on unhandled zero divisors.
 # HASM: link the game's assembly. PARTIAL: the modules name functions of others, which the test does not call.
+# RETAIL: no July test.
 function(game_regression name source modules)
-    cmake_parse_arguments(PARSE_ARGV 3 arg "HASM;PARTIAL" "" "SOURCES;WRAP")
-    foreach(variant IN ITEMS retail jly14)
+    cmake_parse_arguments(PARSE_ARGV 3 arg "HASM;PARTIAL;RETAIL" "" "SOURCES;WRAP")
+    set(variants retail jly14)
+    if(arg_RETAIL)
+        set(variants retail)
+    endif()
+    foreach(variant IN LISTS variants)
         set(game_target rewraithed)
         if(variant STREQUAL "jly14")
             set(game_target rewraithed-jly14)
@@ -97,8 +102,8 @@ if(TARGET rewraithed-jly14)
 
     # all builders with the player's own files (REWRAITHED_TEST_FILES), or skipped
     game_regression(disc disc/disc.c
-        "uncut_kain2;uncut_lair_retreat;uncut_lost_music;uncut_monster_clip;uncut_morlock_caves;uncut_morlock_water;uncut_oracle_route;uncut_routes;uncut_smokestack;uncut_spirit_cast;uncut_turel_scene;uncut_turel_water;${room_modules};proto_convert;proto_disc;LOAD3D;RESOLVE")
-    set_tests_properties(disc_retail disc_jly14 PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+        "uncut_kain2;uncut_lair_retreat;uncut_lost_music;uncut_monster_clip;uncut_morlock_caves;uncut_morlock_water;uncut_oracle_route;uncut_routes;uncut_smokestack;uncut_spirit_cast;uncut_turel_scene;uncut_turel_water;${room_modules};proto_convert;proto_disc;LOAD3D;RESOLVE" RETAIL)
+    set_tests_properties(disc_retail PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 
     # code that runs in play
     game_regression(turel_boss game/turel_boss.c "uncut_turel;MONAPI;MONTABLE;REAVER;MATH3D;STATE;ANIMG2;POOLMMG2"

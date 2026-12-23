@@ -501,7 +501,7 @@ static void build_ui(HWND hwnd)
         SendDlgItemMessageW(hwnd, ID_PARAMS, EM_SETLIMITTEXT, sizeof(settings.parameters) - 1, 0);
         option_tip(hwnd, lbl, ID_PARAMS, 0,
             L"Extra options for the game, as on its command line, separated by spaces. For example: "
-            L"-uncut restores content cut from the game, -material starts in the material realm, "
+            L"-uncut restores content cut from the game (Retail only), -material starts in the material realm, "
             L"-skipcutscene skips the cutscenes.");
     }
 
@@ -1064,7 +1064,14 @@ static int play(void)
         }
     }
 
-    /* -uncut requires both discs and the Lost Levels (port/src/pc_main.c) */
+    /* -uncut requires the retail game, both discs and the Lost Levels (port/src/pc_main.c) */
+    if (parameter_given("-uncut") && (settings.gameVersion == GAME_JULY14))
+    {
+        MessageBoxW(main_window, L"-uncut needs the Retail version of the game. Choose Retail as Game Version, or remove "
+            L"-uncut from Parameters.", L"-uncut", MB_ICONINFORMATION);
+        return 0;
+    }
+
     if (parameter_given("-uncut") &&
         (!proto_disc_found(main_window, PROTO_DISC_FEBRUARY, L"-uncut") ||
          !proto_disc_found(main_window, PROTO_DISC_APRIL, L"-uncut")))

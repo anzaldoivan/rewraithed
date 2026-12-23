@@ -89,7 +89,15 @@ static void drive()
         press(button(main, "QoLs"), "QoLs button"); /* returns once that window closes */
         check(saved("FireReaverLight=No"), "FireReaverLight=No saved");
         step = 2;
+        press(button(main, "Play"), "Play button"); /* -uncut with July 14: a message, and no game */
+        check(step == 3, "-uncut asks for Retail");
         main->close();
+    }
+    else if (auto *message = qobject_cast<QMessageBox *>(window("-uncut")); step == 2 && message)
+    {
+        check(message->text().contains("Retail"), "the message names Retail");
+        step = 3;
+        message->accept();
     }
     else if (step == 1 && qols)
     {
@@ -106,12 +114,12 @@ int main(int argc, char **argv)
     {
         return 2;
     }
-    file.write("[Display]\nVSync=Yes\nFireReaverLight=Yes\n");
+    file.write("[Display]\nVSync=Yes\nFireReaverLight=Yes\n[Game]\nGameVersion=July14\nParameters=-uncut\n");
     file.close();
 
     QTimer::singleShot(20, &app, drive);
     startLauncher(app);
-    check(step == 2, "closed by the test");
+    check(step == 3, "closed by the test");
     file.remove();
     return failures != 0;
 }

@@ -1,7 +1,8 @@
 /* All start-up builders with the player's own files. REWRAITHED_TEST_FILES is
- * the folder of an install, with `disc`, `proto/february`, `proto/april`,
- * `proto/july` and `lost`. It is only read. Without one of these the test is
- * skipped. After that, a file that a builder does not find is a fault.
+ * the folder of an install, with `disc` (retail, which -uncut needs),
+ * `proto/february`, `proto/april` and `lost`. It is only read. Without one of
+ * these the test is skipped. After that, a file that a builder does not find is a
+ * fault.
  *
  * It checks what must be true of any level file, and no value of the discs. The
  * files that the builders make stay in memory. */
@@ -457,11 +458,7 @@ static void test_files(void)
 
 int main(void)
 {
-#ifdef VERSION_RETAIL
     static const char *const folder[DISCS] = { "disc", "proto/february", "proto/april" };
-#else
-    static const char *const folder[DISCS] = { "proto/july", "proto/february", "proto/april" };
-#endif
     char path[600], image[600];
     unsigned char *file;
     long size;
