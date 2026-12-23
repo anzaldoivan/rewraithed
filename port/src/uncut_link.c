@@ -49,6 +49,12 @@ int add_signal(Drm *d, int num, int stream)
 {
     long end = ptr(d, 0xD4);
 
+    if (end == 0)
+    {
+        d->bad = 1;         /* a room with no signal list */
+        return 0;
+    }
+
     insert(d, end, stream ? 40 : 12);
     p16(d, end + 4, num);
 
@@ -1078,13 +1084,9 @@ int move_images(const LinkRoom *room, int rooms, const ImageMove *move, int move
 
 /* --- moving pictures --- */
 
-/* DrMoveAniTexDestInfo, then a frame for each place of the copy */
-#define ANI_SIZE        0x20
-#define ANI_FRAMES      0x18
+/* DrMoveAniTexDestInfo */
 #define ANI_TIME        0x1C
-#define FRAME_SIZE      8
 #define PICTURE_W       16
-#define T_ANIMATED      0x28
 
 /* The lines of a copy. A part that starts inside the picture can end after its
  * last line, unless each place is a multiple of the part's height. */

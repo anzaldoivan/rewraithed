@@ -114,7 +114,7 @@ static int load_file(const RouteFile *file, RouteRead read, void *ctx, Drm *leve
             free(old);
         }
 
-        ok = (drm.data != NULL) && drm_load(level, drm.data, drm.size);
+        ok = (drm.data != NULL) && ((file->newName != NULL) ? drm_load : level_load)(level, drm.data, drm.size);
         free(drm.data);
 
         if (file->parts & NEW_LEVEL)

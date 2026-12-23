@@ -1,21 +1,19 @@
 /*
- * -uncut: a health upgrade in huba16. Its EAGGOTS (3290, on its ledge; never
- * in the unit's object list, so it never appeared) becomes a health upgrade, healthu,
- * turned toward the room, and healthu joins the object list. Its UniqueID
- * is one no unit uses (lost_levels.c, NEW_UNIQUE_ID): scripts find
- * instances by it in every loaded unit, and huba16's highest + 1, 3297, is
- * the camera path of huba10's lever, which then found the upgrade.
+ * -uncut: a health upgrade on the ledge of huba16.
  *
- * Every health upgrade on the disc comes with an event of its unit's: as
- * Raziel nears it (640), the first of the whole game (a flag of unit
- * -9233's event 1, every one's) shows it, Raziel looking at it and saying
- * so (voice 402). huba16 gets huba18's, with its markers and camera paths:
- * placed about the upgrade as huba18's are about its own, the floor (242
- * under huba18's upgrade) on the ledge's (4800), turned 225 so the cameras
- * look from over the room (the ledge's open side) and Raziel along the
- * ledge, the far shot (huba18's 4991 away, outside huba16) 2800 away, over
- * the room's floor. They take UniqueIDs 6462 on, the event number after
- * huba16's own.
+ * The room has an EAGGOTS (3290) there. It is not in the room's object list, so
+ * it never appears. It becomes huba18's health upgrade (healthu), turned toward
+ * the room, and healthu joins the list. Its UniqueID is one that no unit has
+ * (lost_levels.c, NEW_UNIQUE_ID). Scripts find instances by it in each loaded
+ * unit: 3297, the next one after huba16's own, is a camera path of huba10.
+ *
+ * Each health upgrade on the disc has an event. When Raziel comes near (640),
+ * the first upgrade of the game is shown, and he speaks about it (voice 402). A
+ * flag of the event 1 of unit -9233 remembers that. huba16 gets huba18's event
+ * with its markers and camera paths. They are around the upgrade as huba18's
+ * are, turned by 225 degrees, so the cameras look from over the room. huba18's
+ * upgrade is 242 over its floor. The far shot is 4991 away there. That is
+ * outside huba16, so it is 2800 away here.
  *
  * Called from add_uncut_huba16 (mod_files.c) at start-up.
  */
@@ -33,29 +31,16 @@
 #define HUBA16_TURN         2560        /* 225 degrees */
 #define HUBA16_FAR          2800
 
-static const unsigned char huba16_healthu[INTRO_SIZE] =
-{
-    'h', 'e', 'a', 'l', 't', 'h', 'u', 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0,                         /* intronum */
-    0x35, 0x19, 0, 0,                   /* UniqueID 6453 */
-    0, 0, 0, 0, 0x00, 0x02, 0, 0,       /* rotation z 512 */
-    0xC0, 0x2D, 0xF1, 0xDE, 0xC0, 0x12, /* position 11712, -8463, 4800 */
-    0xBD, 0x00,                         /* maxRad 189 */
-    0xFC, 0x8C, 0, 0,                   /* maxRadSq */
-};
-
-/* huba18's upgrade scene, as huba16's: the new event's number, or 0 */
-static int huba16_scene(Drm *d, Drm *s, long upgrade)
+/* huba18's scene for its upgrade `own`, as huba16's: the new event's number, or 0 */
+static int huba16_scene(Drm *d, Drm *s, long upgrade, long own)
 {
     long sIntros = ptr(s, T(s) + 0x0C), sCount = g32(s, T(s) + 0x08), pi = ptr(s, 0xDC), ev, list, i, k;
     long dIntros, dCount = g32(d, T(d) + 0x08), dpi = ptr(d, 0xDC), newEv, newList, events, unit = g32(d, 0xF8);
-    Turn turn = { { 0, 0, 0 }, { 0, 0, 0 }, HUBA16_TURN, HUBA16_FAR };
-    int n, made = 0, number = 0, nact;
+    /* huba18's upgrade is 242 over its floor, and huba16's is on the ledge */
+    Turn turn = { { g16(s, own + 0x20), g16(s, own + 0x22), g16(s, own + 0x24) },
+        { g16(d, upgrade + 0x20), g16(d, upgrade + 0x22), g16(d, upgrade + 0x24) + 242 }, HUBA16_TURN, HUBA16_FAR };
+    int n, made = 0, number = 0, nact, found = 0;
     long source[8];
-
-    turn.to[0] = g16(d, upgrade + 0x20);
-    turn.to[1] = g16(d, upgrade + 0x22);
-    turn.to[2] = g16(d, upgrade + 0x24) + 242;      /* huba18's upgrade, over its floor */
 
     if ((pi == 0) || (g32(s, pi) != 1) || (dpi == 0) || (g32(d, dpi) <= 0))
     {
@@ -66,6 +51,11 @@ static int huba16_scene(Drm *d, Drm *s, long upgrade)
     n = g16(s, ev + 2);
     nact = s->body[ev + 4];
     list = ptr(s, ev + 0x10);
+
+    if (n > (int)(sizeof(source) / sizeof(source[0])))
+    {
+        return 0;
+    }
 
     /* its instances: the upgrade, and the intros that go with it */
     for (k = 0; k < n; k++)
@@ -88,12 +78,10 @@ static int huba16_scene(Drm *d, Drm *s, long upgrade)
             return 0;
         }
 
-        if (memcmp(s->body + sIntros + i * INTRO_SIZE, "healthu", 8) == 0)
+        if (sIntros + i * INTRO_SIZE == own)
         {
-            turn.from[0] = g16(s, sIntros + i * INTRO_SIZE + 0x20);
-            turn.from[1] = g16(s, sIntros + i * INTRO_SIZE + 0x22);
-            turn.from[2] = g16(s, sIntros + i * INTRO_SIZE + 0x24);
             source[k] = -1;
+            found = 1;
         }
         else if (made < 6)
         {
@@ -106,7 +94,7 @@ static int huba16_scene(Drm *d, Drm *s, long upgrade)
         }
     }
 
-    if ((turn.from[0] == 0) && (turn.from[1] == 0) && (turn.from[2] == 0))
+    if (!found)
     {
         return 0;
     }
@@ -234,7 +222,7 @@ static int huba16_scene(Drm *d, Drm *s, long upgrade)
 int uncut_huba16(UncutReadFile read, UncutAddFile add, void *ctx, char *report, size_t reportSize)
 {
     unsigned char *hd = NULL, *sd = NULL, *out = NULL;
-    long hds, sds, outSize = 0, intros, count, i, upgrade = -1;
+    long hds, sds, outSize = 0, intros, count, i, upgrade = -1, own;
     Drm d, s;
     int ok = 0, number;
 
@@ -244,7 +232,7 @@ int uncut_huba16(UncutReadFile read, UncutAddFile add, void *ctx, char *report, 
     hd = read_unit_file(read, ctx, HUBA16, "drm", &hds);
     sd = read_unit_file(read, ctx, HUBA16_SCENE_FROM, "drm", &sds);
 
-    if ((hd == NULL) || (sd == NULL) || !drm_load(&d, hd, hds) || !drm_load(&s, sd, sds))
+    if ((hd == NULL) || (sd == NULL) || !level_load(&d, hd, hds) || !level_load(&s, sd, sds))
     {
         snprintf(report, reportSize, "%s or %s isn't on the disc as expected", HUBA16, HUBA16_SCENE_FROM);
         goto done;
@@ -271,7 +259,22 @@ int uncut_huba16(UncutReadFile read, UncutAddFile add, void *ctx, char *report, 
         goto done;
     }
 
-    memcpy(d.body + upgrade, huba16_healthu, INTRO_SIZE);
+    /* huba18's own upgrade, on the ledge and turned toward the room */
+    if ((own = find_intro(&s, "healthu", 1)) != 0)
+    {
+        Turn turn = { { g16(&s, own + 0x20), g16(&s, own + 0x22), g16(&s, own + 0x24) }, { 11712, -8463, 4800 }, 512, 0 };
+
+        own = copy_intro(&d, upgrade, &s, own, &turn) ? own : 0;
+    }
+
+    if (own == 0)
+    {
+        snprintf(report, reportSize, "%s's health upgrade isn't as expected", HUBA16_SCENE_FROM);
+        goto done;
+    }
+
+    p32(&d, upgrade + 0x10, 0);
+    p32(&d, upgrade + 0x14, HUBA16_UPGRADE_ID);
     add_object_name(&d, "healthu");
 
     if (d.bad)
@@ -280,8 +283,7 @@ int uncut_huba16(UncutReadFile read, UncutAddFile add, void *ctx, char *report, 
         goto done;
     }
 
-    /* the upgrade's intro, found again: the scene moves the intro list */
-    if ((number = huba16_scene(&d, &s, upgrade)) == 0)
+    if ((number = huba16_scene(&d, &s, upgrade, own)) == 0)
     {
         snprintf(report, reportSize, "%s's health upgrade scene isn't as expected", HUBA16_SCENE_FROM);
         goto done;

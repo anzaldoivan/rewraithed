@@ -9,15 +9,6 @@
 
 #include "uncut_image.h"    /* Drm */
 
-/* Level and Event fields */
-#define L_EVENTS        0xDC    /* PuzzleInstances: a count, then the events */
-#define L_PLAN_MARKERS  0xE0    /* a count and a list: x, y, z and the ID */
-#define L_SOUNDS        0xE8    /* the count of SFXMkr, then the list */
-#define L_UNIT_ID       0xF8
-#define E_OBJECTS       0x10
-#define E_CONDITIONS    0x14
-#define E_ACTIONS       0x18
-
 /* --- script words (EVENT_ParseOpcode) --- */
 
 #define OBJ(o)          1, (o)

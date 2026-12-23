@@ -502,7 +502,7 @@ int main(void)
     check_refusal("a pointer into April's keylist 117", pointer_into_keylist, "the cast keylist is not as expected");
     check_refusal("a pointer inside April's keylist 117", pointer_in_keylist, "the cast keylist is not as expected");
     check_refusal("no ring trigger in keylist 117", no_trigger, "the cast keylist has no ring trigger");
-    check_refusal("the events are outside April's file", events_outside, "the cast keylist has no ring trigger");
+    check_refusal("the events are outside April's file", events_outside, "April's raziel.drm does not fit the disc's Raziel");
     check_refusal("a relocation outside the disc's raziel.drm", bad_table, "the disc's raziel.drm is not as expected");
     free(added.data);
     return 0;

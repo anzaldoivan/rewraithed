@@ -82,6 +82,7 @@ static void make_room(int room, const Shape *shape)
     signals = append(d, 3 * 40);
     point_at(d, t + T_SIGNALS, signals);
     point_at(d, offsetof(Level, SignalListStart), signals);
+    point_at(d, offsetof(Level, SignalListEnd), signals);
     vertices = append(d, faces * 3 * VERTEX_SIZE);
     point_at(d, t + T_VERTICES, vertices);
     p32(d, t + T_NUMVERTICES, faces * 3);
@@ -746,6 +747,9 @@ static void other_opening(int letter) { disc[CATHY8].body[intros_of(CATHY8) + IN
 static void other_unit(int id) { p32(&disc[CATHY8], g32(&disc[CATHY8], g32(&disc[CATHY8], event_of(&disc[CATHY8]) + offsetof(Event, instanceList))) + 4, id); }
 static void fewer_actions(int actions) { disc[CATHY8].body[event_of(&disc[CATHY8]) + 4] = actions; }
 static void no_objects(int room) { p32(&rooms[room], offsetof(Level, objectNameList), 0); }
+static void more_objects(int count) { p32(&rooms[LAIR2], g32(&rooms[LAIR2], 0) + offsetof(Terrain, numIntros), count); }
+static void lost_objects(int past) { p32(&rooms[LAIR2], offsetof(Level, objectNameList), rooms[LAIR2].size + past); }
+static void more_events(int count) { p32(&disc[CATHY8], g32(&disc[CATHY8], offsetof(Level, PuzzleInstances)), count); }
 static void other_fan(int number) { p16(&rooms[LAIR2], event_of(&rooms[LAIR2]), number); }
 
 #define NO_ROOM     "a room's file is missing or not as expected"
@@ -771,6 +775,9 @@ static const Refusal refusals[] =
     { "another camera in cathy8's scene", other_opening, 'x', NO_FAN },
     { "another unit's event in cathy8's scene", other_unit, 7, NO_FAN },
     { "fewer actions in cathy8", fewer_actions, 3, NO_FAN },
+    { "more objects than bytes in lair2", more_objects, 100000, NO_ROOM },
+    { "lair2's object list is outside the file", lost_objects, 4, NO_ROOM },
+    { "more events than bytes in cathy8", more_events, 0x7FFFFFFF, "the disc's cathy15 or cathy8 is missing or not as expected" },
     { "no object list in lair33", no_objects, LAIR33, "a room is not as expected" },
 };
 

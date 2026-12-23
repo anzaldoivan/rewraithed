@@ -1,4 +1,4 @@
-/* uncut_link.c: doorways that get another room's shape, and uncut_routes.c,
+/* uncut_image.c: which levels it loads. uncut_link.c: doorways that get another room's shape, and uncut_routes.c,
  * which is included with two small ways of the test's own. */
 #include "../../src/uncut_routes.c"
 #include "../common/check.h"
@@ -382,6 +382,205 @@ static void test_routes(void)
     wrong = NULL;
 }
 
+/* --- the check of a level at its load --- */
+
+enum { LEVEL, TERRAIN, FACES, LEAF, NODE, PORTALS, PICTURES, PICTURE, EVENTS, EVENT, SCRIPTS, SCRIPT, FILE_END, PLACES, ZEROS = 256 };
+
+/* A room with each list that level_load reads. Its first group has a node over
+ * two leaves. The moving pictures are those of the level or of its terrain. The
+ * file ends with zeros, which are an empty thing of each kind. */
+static void whole_room(Drm *d, int ofLevel, long place[PLACES])
+{
+    static const SmallObject object[] = { { "marker", 1, 1, { 1, 2, 3 }, 0 } };
+    static const SmallRoom room = { "wide", 1, wide_piece, COUNT(wide_piece), object, 1, 0, 1 };
+    long tree, leaves;
+    int k;
+
+    small_room(d, &room);
+    place[LEVEL] = 0;
+    place[TERRAIN] = T(d);
+    place[FACES] = ptr(d, T(d) + T_FACES);
+    tree = ptr(d, T(d) + T_TREES);
+    point_at(d, T(d) + T_MORPHCOLOR, append(d, g32(d, T(d) + T_NUMVERTICES) * 2));
+    point_at(d, T(d) + T_MORPHNORMALS, append(d, g32(d, T(d) + T_NUMFACES) * 2));
+    place[NODE] = append(d, NODE_SIZE);
+    place[LEAF] = leaves = append(d, 2 * LEAF_SIZE);
+
+    for (k = 0; k < 2; k++)
+    {
+        point_at(d, leaves + k * LEAF_SIZE + 8, ptr(d, T(d) + T_FACES) + k * 2 * FACE_SIZE);
+        p16(d, leaves + k * LEAF_SIZE + 0xC, 2 + 2 * k);        /* up to the last face */
+        point_at(d, place[NODE] + 0x14 + k * 4, leaves + k * LEAF_SIZE);
+    }
+
+    p32(d, tree, place[NODE]);
+    p32(d, tree + 4, leaves);
+    p32(d, tree + 8, leaves + 2 * LEAF_SIZE);
+    place[PORTALS] = ptr(d, T(d) + T_PORTALS);
+    place[EVENTS] = ptr(d, L_EVENTS);
+    place[EVENT] = ptr(d, place[EVENTS] + 4);
+    place[SCRIPTS] = ptr(d, place[EVENT] + E_ACTIONS);
+    place[SCRIPT] = ptr(d, place[SCRIPTS]);
+    point_at(d, L_PLAN_MARKERS + 4, append(d, 8));
+    p32(d, L_PLAN_MARKERS, 1);
+    point_at(d, L_SOUNDS + 4, append(d, SFXMKR_SIZE));
+    p32(d, L_SOUNDS, 1);
+    point_at(d, 0x0C, append(d, 0x3C));
+    p32(d, 0x08, 1);
+    place[PICTURES] = append(d, 4 + 4);
+    p32(d, place[PICTURES], 1);
+    point_at(d, ofLevel ? 0x80 : T(d) + T_ANIMATED, place[PICTURES]);
+    place[PICTURE] = append(d, ANI_SIZE + 2 * FRAME_SIZE);
+    p32(d, place[PICTURE] + ANI_FRAMES, 2);
+    point_at(d, place[PICTURES] + 4, place[PICTURE]);
+    append(d, ZEROS);
+    place[FILE_END] = d->size;
+}
+
+/* the room as a file, and its load after `value` is at `field` */
+static int loads(Drm *d, long field, long value)
+{
+    long size, old = g32(d, field);
+    unsigned char *file;
+    Drm level;
+    int ok;
+
+    p32(d, field, value);
+    file = drm_save(d, &size);
+    ok = level_load(&level, file, size);
+    p32(d, field, old);
+    drm_free(&level);
+    free(file);
+
+    return ok;
+}
+
+/* the table of pointers before the level: their count, and their places */
+static void test_table(void)
+{
+    static const struct { const char *name; int word; long value; int ok; } table[] =
+    {
+        { "the last word is a pointer", 1, -4, 1 }, { "a pointer over the end", 1, 0, 0 }, { "a pointer between two words", 1, -6, 0 },
+        { "a place before the start", 1, -100000, 0 }, { "no pointers", 0, 0, 0 }, { "fewer pointers than none", 0, -1, 0 },
+        { "more pointers than words", 0, 0x7FFFFFFF, 0 },
+    };
+    long size, body, i;
+    unsigned char *file;
+    Drm d;
+
+    small_room(&d, &wide);
+    append(&d, 4);          /* the last word: 0 */
+    body = d.size;
+    file = drm_save(&d, &size);
+    drm_free(&d);
+
+    for (i = 0; i < COUNT(table); i++)
+    {
+        long *word = (long *)file + table[i].word, old = *word;
+
+        scenario = table[i].name;
+        *word = table[i].value + ((table[i].word == 1) ? body : 0);
+        CHECK(drm_load(&d, file, size) == table[i].ok);
+        drm_free(&d);
+        *word = old;
+    }
+
+    scenario = "a file that ends in its table";
+    CHECK(!drm_load(&d, file, 3) && !drm_load(&d, file, 2044));
+    drm_free(&d);
+    free(file);
+}
+
+/* a word of the room and its value, which is counted from the place `from` (LEVEL: a number) */
+typedef struct
+{
+    const char *name;
+    int place, field, from;
+    long value;
+} Word;
+
+static void test_load(void)
+{
+    enum { MUCH = 0x7FFFFFFF };
+    /* the last value that is right: the thing ends with the file, or with its list */
+    static const Word last[] =
+    {
+        { "a pointer to the end", LEVEL, 0x8C, FILE_END, 0 },
+        { "the objects", TERRAIN, 0x0C, FILE_END, -INTRO_SIZE },
+        { "the vertices", TERRAIN, T_VERTICES, FILE_END, -12 * VERTEX_SIZE },
+        { "their colours", TERRAIN, T_MORPHCOLOR, FILE_END, -12 * 2 },
+        { "the spectral normals", TERRAIN, T_MORPHNORMALS, FILE_END, -6 * 2 },
+        { "the normals", TERRAIN, T_NORMALS, FILE_END, -3 * 6 },
+        { "the groups", TERRAIN, T_TREES, FILE_END, -2 * TREE_SIZE },
+        { "the moving things", LEVEL, 0x0C, FILE_END, -0x3C },
+        { "the places", LEVEL, L_PLAN_MARKERS + 4, FILE_END, -8 },
+        { "the sounds", LEVEL, L_SOUNDS + 4, FILE_END, -SFXMKR_SIZE },
+        { "the count of doorways", TERRAIN, T_PORTALS, FILE_END, -4 },
+        { "a picture", PICTURES, 4, FILE_END, -ANI_SIZE },
+        { "the frames", PICTURE, ANI_FRAMES, LEVEL, 2 + ZEROS / FRAME_SIZE },
+        { "the faces of a leaf", LEAF, LEAF_SIZE + 0xC, LEVEL, 4 },
+        { "the count of events", LEVEL, L_EVENTS, FILE_END, -4 },
+        { "an event", EVENTS, 4, FILE_END, -EVENT_SIZE },
+        { "an event's objects", EVENT, E_OBJECTS, FILE_END, -4 },
+        { "an event's scripts", EVENT, E_ACTIONS, FILE_END, -4 },
+        { "a script", SCRIPTS, 0, FILE_END, -8 },
+        { "a script's words", SCRIPT, 4, FILE_END, -8 * 2 },
+    };
+    static const Word spoiled[] =
+    {
+        { "a pointer before the start", LEVEL, 0x8C, LEVEL, -4 },
+        { "no terrain", LEVEL, 0, LEVEL, 0 },
+        { "no vertices", TERRAIN, T_VERTICES, LEVEL, 0 },
+        { "too many objects", TERRAIN, 0x08, LEVEL, MUCH },
+        { "fewer objects than none", TERRAIN, 0x08, LEVEL, -1 },
+        { "too many vertices", TERRAIN, T_NUMVERTICES, LEVEL, MUCH },
+        { "too many faces", TERRAIN, T_NUMFACES, LEVEL, MUCH },
+        { "too many normals", TERRAIN, T_NUMNORMALS, LEVEL, MUCH },
+        { "too many groups", TERRAIN, T_NUMTREES, LEVEL, MUCH },
+        { "too many moving things", LEVEL, 0x08, LEVEL, MUCH },
+        { "too many places", LEVEL, L_PLAN_MARKERS, LEVEL, MUCH },
+        { "too many sounds", LEVEL, L_SOUNDS, LEVEL, MUCH },
+        { "too many doorways", PORTALS, 0, LEVEL, MUCH },
+        { "the textures end before they start", TERRAIN, T_TEXEND, LEVEL, 4 },
+        { "the signals end before they start", LEVEL, 0xD4, LEVEL, 4 },
+        { "too many pictures", PICTURES, 0, LEVEL, MUCH },
+        { "a node that leads to itself", NODE, 0x14, NODE, 0 },
+        { "a node that leads into a leaf", NODE, 0x18, LEAF, 4 },
+        { "a node that leads past its group", NODE, 0x18, LEAF, 2 * LEAF_SIZE },
+        { "a leaf with fewer faces than none", LEAF, 0xC, LEVEL, 0xFFFF },
+        { "a leaf that starts inside a face", LEAF, 8, FACES, 4 },
+        { "too many events", EVENTS, 0, LEVEL, MUCH },
+        { "an event with too many objects", EVENT, 0, LEVEL, 0x7FFF0000 },
+        { "a script with too many words", SCRIPT, 0, LEVEL, 0xFFFF },
+    };
+    long place[PLACES];
+    Drm d;
+    int i, k;
+
+    for (k = 0; k < 2; k++)
+    {
+        whole_room(&d, k, place);
+        scenario = "a whole room";
+        CHECK(!d.bad && loads(&d, 0x08, 1));
+
+        for (i = 0; i < COUNT(last); i++)
+        {
+            long field = place[last[i].place] + last[i].field, value = place[last[i].from] + last[i].value;
+
+            scenario = last[i].name;
+            CHECK(loads(&d, field, value) && !loads(&d, field, value + 1));
+        }
+
+        for (i = 0; i < COUNT(spoiled); i++)
+        {
+            scenario = spoiled[i].name;
+            CHECK(!loads(&d, place[spoiled[i].place] + spoiled[i].field, place[spoiled[i].from] + spoiled[i].value));
+        }
+
+        drm_free(&d);
+    }
+}
+
 /* a February block has fewer columns */
 static void test_block(void)
 {
@@ -433,6 +632,8 @@ int main(void)
     test_base();
     test_routes();
     test_block();
+    test_table();
+    test_load();
     puts("PASS link");
 
     return 0;

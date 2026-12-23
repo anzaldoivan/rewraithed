@@ -128,10 +128,24 @@ int drm_load(Drm *d, const unsigned char *data, long size)
         }
 
         d->relocs[i] = r;
+        r = g32(d, r);
+
+        if ((r < 0) || (r > d->size))
+        {
+            return 0;
+        }
     }
 
     d->count = num;
     qsort(d->relocs, d->count, sizeof(long), compare_longs);
+
+    for (i = 1; i < num; i++)
+    {
+        if (d->relocs[i] == d->relocs[i - 1])
+        {
+            return 0;       /* insert would move its pointer two times */
+        }
+    }
 
     return 1;
 }
@@ -202,7 +216,7 @@ void insert(Drm *d, long at, long n)
     unsigned char *grown;
     long i;
 
-    if ((at < 0) || (at > d->size) || (at & 3) || (n & 3) ||
+    if ((at < 0) || (at > d->size) || (at & 3) || (n < 0) || (n & 3) ||
         ((grown = (unsigned char *)realloc(d->body, d->size + n + 4)) == NULL))
     {
         d->bad = 1;
@@ -243,7 +257,7 @@ static long align4(long v)
 long append(Drm *d, long n)
 {
     long at = align4(d->size);
-    unsigned char *grown = (unsigned char *)realloc(d->body, at + align4(n) + 4);
+    unsigned char *grown = (n >= 0) ? (unsigned char *)realloc(d->body, at + align4(n) + 4) : NULL;
 
     if (grown == NULL)
     {
@@ -280,6 +294,168 @@ long move_to_end(Drm *d, long field, long oldBytes, long newBytes)
     }
 
     return at;
+}
+
+/* --- the lists of a level --- */
+
+#define VMOBJECT_SIZE   0x3C
+
+/* `count` things of `size` bytes from `at` on are in the body */
+static int fits(Drm *d, long at, long count, long size)
+{
+    return (count == 0) || ((at > 0) && (count > 0) && (count <= (d->size - at) / size));
+}
+
+/* the list `at` that starts with its count. A level can lack it. */
+static int counted_fits(Drm *d, long at, long size)
+{
+    return (at == 0) || (fits(d, at, 1, 4) && fits(d, at + 4, g32(d, at), size));
+}
+
+/* the terrain groups: a node leads to later nodes or to leaves, and a leaf to faces of the list */
+static int groups_fit(Drm *d)
+{
+    long faces = ptr(d, T(d) + T_FACES), nf = g32(d, T(d) + T_NUMFACES), i;
+
+    for (i = 0; i < g32(d, T(d) + T_NUMTREES); i++)
+    {
+        long tree = ptr(d, T(d) + T_TREES) + i * TREE_SIZE, root = ptr(d, tree), leaves = ptr(d, tree + 4), end = ptr(d, tree + 8), at, k;
+
+        for (at = root; at < leaves; at += NODE_SIZE)
+        {
+            for (k = 0x14; k <= 0x18; k += 4)
+            {
+                long next = ptr(d, at + k);
+
+                if ((next != 0) && ((next <= at) || (next >= end) ||
+                    ((next < leaves) ? (next - root) % NODE_SIZE : (next - leaves) % LEAF_SIZE)))
+                {
+                    return 0;
+                }
+            }
+        }
+
+        for (at = leaves; at < end; at += LEAF_SIZE)
+        {
+            long first = ptr(d, at + 8) - faces, count = g16(d, at + 0xC);
+
+            if ((count != 0) && ((first < 0) || (first % FACE_SIZE) || (count < 0) || (first / FACE_SIZE + count > nf)))
+            {
+                return 0;
+            }
+        }
+    }
+
+    return 1;
+}
+
+/* the pictures that move, with their frames */
+static int pictures_fit(Drm *d, long list)
+{
+    long i;
+
+    if (!counted_fits(d, list, 4))
+    {
+        return 0;
+    }
+
+    for (i = 0; (list != 0) && (i < g32(d, list)); i++)
+    {
+        long at = ptr(d, list + 4 + i * 4);
+
+        if (!fits(d, at, 1, ANI_SIZE) || !fits(d, at + ANI_SIZE, g32(d, at + ANI_FRAMES), FRAME_SIZE))
+        {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+/* the events with their objects and scripts */
+static int events_fit(Drm *d)
+{
+    long list = ptr(d, L_EVENTS), i, field, k;
+
+    if (!counted_fits(d, list, 4))
+    {
+        return 0;
+    }
+
+    for (i = 0; (list != 0) && (i < g32(d, list)); i++)
+    {
+        long ev = ptr(d, list + 4 + i * 4);
+
+        if (!fits(d, ev, 1, EVENT_SIZE) || !fits(d, ptr(d, ev + E_OBJECTS), g16(d, ev + 2), 4))
+        {
+            return 0;
+        }
+
+        for (field = E_CONDITIONS; field <= E_ACTIONS; field += 4)
+        {
+            long scripts = ptr(d, ev + field), count = (scripts != 0) ? d->body[ev + 4] : 0;
+
+            if (!fits(d, scripts, count, 4))
+            {
+                return 0;
+            }
+
+            for (k = 0; k < count; k++)
+            {
+                long code = ptr(d, scripts + k * 4);
+
+                if ((code != 0) && (!fits(d, code, 1, 8) || !fits(d, ptr(d, code + 4), g16(d, code) & 0xFFFF, 2)))
+                {
+                    return 0;
+                }
+            }
+        }
+    }
+
+    return 1;
+}
+
+int level_load(Drm *d, const unsigned char *data, long size)
+{
+    static const struct
+    {
+        short level;            /* 1: a list of the level, 0: of its terrain */
+        short count, list;      /* the places of the count and of the pointer */
+        short size;
+        short optional;
+    } lists[] =
+    {
+        { 0, 0x08, 0x0C, INTRO_SIZE, 0 },
+        { 0, T_NUMVERTICES, T_VERTICES, VERTEX_SIZE, 0 },
+        { 0, T_NUMVERTICES, T_MORPHCOLOR, 2, 1 },
+        { 0, T_NUMFACES, T_FACES, FACE_SIZE, 0 },
+        { 0, T_NUMFACES, T_MORPHNORMALS, 2, 1 },
+        { 0, T_NUMNORMALS, T_NORMALS, 6, 0 },
+        { 0, T_NUMTREES, T_TREES, TREE_SIZE, 0 },
+        { 1, 0x08, 0x0C, VMOBJECT_SIZE, 0 },
+        { 1, L_PLAN_MARKERS, L_PLAN_MARKERS + 4, 8, 0 },
+        { 1, L_SOUNDS, L_SOUNDS + 4, SFXMKR_SIZE, 0 },
+    };
+    int i;
+
+    if (!drm_load(d, data, size) || (ptr(d, 0) == 0))
+    {
+        return 0;
+    }
+
+    for (i = 0; i < (int)(sizeof(lists) / sizeof(lists[0])); i++)
+    {
+        long base = lists[i].level ? 0 : T(d), list = ptr(d, base + lists[i].list);
+
+        if (!(lists[i].optional && (list == 0)) && !fits(d, list, g32(d, base + lists[i].count), lists[i].size))
+        {
+            return 0;
+        }
+    }
+
+    return (ptr(d, T(d) + T_TEXSTART) <= ptr(d, T(d) + T_TEXEND)) && (ptr(d, 0xD0) <= ptr(d, 0xD4)) &&
+        counted_fits(d, ptr(d, T(d) + T_PORTALS), PORTAL_SIZE) && pictures_fit(d, ptr(d, T(d) + T_ANIMATED)) &&
+        pictures_fit(d, ptr(d, 0x80)) && groups_fit(d) && events_fit(d) && !d->bad;
 }
 
 /* LOAD_HashUnit */

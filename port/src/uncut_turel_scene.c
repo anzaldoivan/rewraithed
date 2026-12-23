@@ -1029,7 +1029,7 @@ int uncut_turel_scene(UncutReadFile read, UncutAddFile add, void *ctx, char *rep
 
         if (ok && (i < OBJECT))
         {
-            ok = drm_load(&d[i], in[i], size[i]) && set_music(&d[i]) && ((i != ARENA) || intro_music(&d[i]));
+            ok = level_load(&d[i], in[i], size[i]) && set_music(&d[i]) && ((i != ARENA) || intro_music(&d[i]));
         }
 
         if (ok && (i == OBJECT))
@@ -1044,7 +1044,7 @@ int uncut_turel_scene(UncutReadFile read, UncutAddFile add, void *ctx, char *rep
 
         if (ok && (i >= DONOR) && ((i - DONOR) % 3 == 0))
         {
-            ok = drm_load(&donor[(i - DONOR) / 3].level, in[i], size[i]);
+            ok = level_load(&donor[(i - DONOR) / 3].level, in[i], size[i]);
         }
 
         if (!ok)

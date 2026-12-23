@@ -118,10 +118,12 @@ enum { F_WATER, F_CHUNK, F_CEILING, F_CHUTE, F_CEILING_TARGET, F_OLD_CEILING, F_
 static void faces(Image *im, int tree, int count, int code, int page)
 {
     long terrain = (long)get32(im->body), trees = (long)get32(im->body + terrain + offsetof(Terrain, BSPTreeArray));
-    long at = trees + tree * (long)sizeof(BSPTree), leaf = reserve(im, sizeof(BSPLeaf)), list = reserve(im, count * (long)sizeof(TFace));
+    long at = trees + tree * (long)sizeof(BSPTree), leaf = reserve(im, sizeof(BSPLeaf));
     long vertices = (long)get32(im->body + terrain + offsetof(Terrain, vertexList));
     long textures = (long)get32(im->body + terrain + offsetof(Terrain, StartTextureList));
+    long list = (long)get32(im->body + terrain + offsetof(Terrain, faceList)) + textureCount * (long)sizeof(TFace);
 
+    pointer(im, at + offsetof(BSPTree, bspRoot), leaf);
     pointer(im, at + offsetof(BSPTree, startLeaves), leaf);
     pointer(im, at + offsetof(BSPTree, endLeaves), leaf + (long)sizeof(BSPLeaf));
     pointer(im, leaf + offsetof(BSPLeaf, faceList), list);
@@ -234,7 +236,7 @@ static void make_arena(int lack)
     static const short reset_no_level[] = { DO, TIMER(1), CAMERA(ATTR_MODE), NUM(4), SET, VARIABLE(1, 0), NUM(1), SET, DONE };
     static const short key_if[] = { IF, VARIABLE(F_FIGHT, 0), NUM(1), AND, GAME, ATTR(ATTR_KEYPAD), NUM(96), AND, ENDIF };
     Image *im = &images[ARENA_INDEX];
-    long objects[F_OBJECTS], codes[4], trees;
+    long objects[F_OBJECTS], codes[4], trees, textures;
     const short *w = intro_end;
     int n = COUNT(intro_end);
 
@@ -245,7 +247,11 @@ static void make_arena(int lack)
         put16(im->body + trees + (PILLAR_TREE + i) * sizeof(BSPTree) + offsetof(BSPTree, flags), 0x200);
     }
     pointer(im, (long)get32(im->body) + offsetof(Terrain, vertexList), reserve(im, 40 * sizeof(TVertex)));
-    pointer(im, (long)get32(im->body) + offsetof(Terrain, StartTextureList), reserve(im, 14 * sizeof(TextureFT3)));
+    textures = reserve(im, 14 * sizeof(TextureFT3));
+    pointer(im, (long)get32(im->body) + offsetof(Terrain, StartTextureList), textures);
+    pointer(im, (long)get32(im->body) + offsetof(Terrain, EndTextureList), textures + 14 * (long)sizeof(TextureFT3));
+    pointer(im, (long)get32(im->body) + offsetof(Terrain, faceList), reserve(im, 14 * sizeof(TFace)));
+    put32(im->body + get32(im->body) + offsetof(Terrain, numFaces), 14);
     vertexCount = textureCount = 0;
     faces(im, CHUTE_TREE, 3, 0x34, chute_page);
     faces(im, ROCK_TREE, 2, 0x34, 0x9);

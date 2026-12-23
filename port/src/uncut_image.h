@@ -21,6 +21,7 @@ typedef void (*UncutAddFile)(void *ctx, const char *path, const unsigned char *d
 #define T_VERTICES      0x1C
 #define T_FACES         0x20
 #define T_NORMALS       0x24
+#define T_ANIMATED      0x28    /* a count, then the pictures that move */
 #define T_PORTALS       0x30
 #define T_TEXSTART      0x34
 #define T_TEXEND        0x38
@@ -38,8 +39,22 @@ typedef void (*UncutAddFile)(void *ctx, const char *path, const unsigned char *d
 #define TREE_SIZE       0x24
 #define NODE_SIZE       0x2C
 #define LEAF_SIZE       0x30
+#define ANI_SIZE        0x20    /* a picture that moves: DrMoveAniTexDestInfo, then its frames */
+#define ANI_FRAMES      0x18    /* their count */
+#define FRAME_SIZE      8
 #define SIGNAL_END      15
 #define SIGNAL_STREAM   18
+
+/* Level and Event fields */
+#define L_EVENTS        0xDC    /* PuzzleInstances: a count, then the events */
+#define L_PLAN_MARKERS  0xE0    /* a count and a list: x, y, z and the ID */
+#define L_SOUNDS        0xE8    /* the count of SFXMkr, then the list */
+#define L_UNIT_ID       0xF8
+#define E_OBJECTS       0x10
+#define E_CONDITIONS    0x14
+#define E_ACTIONS       0x18
+#define EVENT_SIZE      0x1C
+#define SFXMKR_SIZE     0x24
 
 /* a unit's textures (.crm): the header, then a block of words */
 #define BLOCK_W         512
@@ -57,7 +72,15 @@ typedef struct
     int bad;            /* a read or a write outside the body, or no memory */
 } Drm;
 
+/* The file as an image: 1, or 0 for one that is not as the game's are. Each
+ * pointer leads into the body, or to its end. The caller frees it, also after 0. */
 int drm_load(Drm *d, const unsigned char *data, long size);
+
+/* drm_load for a level. These lists are in the body too: objects, terrain, groups,
+ * doorways, moving pictures and things, places, sounds, and events with their
+ * scripts. For the rest (signals, paths, the numbers in a face) there is `bad`. */
+int level_load(Drm *d, const unsigned char *data, long size);
+
 unsigned char *drm_save(Drm *d, long *outSize);
 void drm_free(Drm *d);
 

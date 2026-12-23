@@ -407,12 +407,11 @@ static void build_unit_directories(void)
 
 /* --- the Spirit Glyph's icon (-uncut, uncut_spirit.c) ---
  * The menu draws it from the eighth cell of the glyph icon sheet, an unused
- * swirl. -uncut requires the April 14, 1999 prototype's
- * disc in the proto folder (port/shared/proto_disc.c, pc_main.c). That cell
- * and its palette are replaced by the Spirit Glyph's icon from April's
- * sheet (its fifth cell), and the sheet is served as a mods file. A
- * glphicon.crm in the mods folder comes first. The same as
- * tools/uncut_spirit_icon.py. */
+ * swirl. -uncut requires the April 14, 1999 prototype's disc in the proto
+ * folder (port/shared/proto_disc.c, pc_main.c). That cell and its palette are
+ * replaced by the Spirit Glyph's icon from April's sheet (its fifth cell), and
+ * the sheet is served as a mods file. A glphicon.crm in the mods folder comes
+ * first. The same as tools/uncut_spirit_icon.py. */
 #include "settings.h"
 #include "proto_disc.h"
 

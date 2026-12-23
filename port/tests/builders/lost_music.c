@@ -14,7 +14,7 @@
 #define TABLE       2048    /* the pointer table of a file with few pointers */
 #define NAME_AT     ((long)((sizeof(Level) + 3) & ~3))
 #define BODY        (NAME_AT + 12)
-#define FILE_SIZE   (TABLE + BODY)
+#define FILE_SIZE   (TABLE + BODY + (long)sizeof(Terrain))
 #define UNITS       58      /* 14 of the Retreat, 40 of the Smokestack, 4 forges */
 #define EDITED      3       /* the unit that an edit gives a music */
 
@@ -37,21 +37,23 @@ static void put(unsigned char *p, long v)
     memcpy(p, &v, 4);
 }
 
-/* unit `n`: a pointer to its name, its unit flags, and a music if edited */
+/* unit `n`: its name, its unit flags, an empty terrain, and a music if edited */
 static unsigned char *unit_file(int n)
 {
     unsigned char *file = calloc(1, FILE_SIZE), *body = file + TABLE;
     int named = edited && (n == EDITED);
 
-    put(file, 1 + named);
-    put(file + 4, offsetof(Level, worldName));
+    put(file, 2 + named);
+    put(file + 4, offsetof(Level, terrain));
+    put(body + offsetof(Level, terrain), BODY);
+    put(file + 8, offsetof(Level, worldName));
     put(body + offsetof(Level, worldName), NAME_AT);
     put(body + offsetof(Level, unitFlags), n);
     snprintf((char *)body + NAME_AT, 8, "unit%d", n);
 
     if (named)
     {
-        put(file + 8, offsetof(Level, dynamicMusicName));
+        put(file + 12, offsetof(Level, dynamicMusicName));
         put(body + offsetof(Level, dynamicMusicName), NAME_AT + 8);
         memcpy(body + NAME_AT + 8, "ch", 3);
     }

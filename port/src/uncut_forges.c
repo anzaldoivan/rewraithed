@@ -406,11 +406,11 @@ static int turn_level(Drm *d, char *error, size_t errorSize)
 
         if ((g16(d, vm) & 0x8) && ((tl = ptr(d, vm + 0x20)) != 0))
         {
-            for (k = 0; k < g32(d, vm + 0x1C); k++)
+            for (k = 0; (k < g32(d, vm + 0x1C)) && (ptr(d, tl + 4 * k) != 0) && !d->bad; k++)
             {
                 long tab = ptr(d, tl + 4 * k), m;
 
-                for (m = 0; (tab != 0) && (m < g32(d, tab)); m++)
+                for (m = 0; (m < g32(d, tab)) && !d->bad; m++)
                 {
                     turn(d, tab + 4 + 6 * m);
                 }
@@ -808,14 +808,11 @@ static void mark(unsigned char *map, int x, int y, int w, int h)
 {
     int i, j;
 
-    for (j = y; j < y + h; j++)
+    for (j = (y > 0) ? y : 0; (j < y + h) && (j < BLOCK_H); j++)
     {
-        for (i = x; i < x + w; i++)
+        for (i = (x > 0) ? x : 0; (i < x + w) && (i < BLOCK_W); i++)
         {
-            if ((i >= 0) && (i < BLOCK_W) && (j >= 0) && (j < BLOCK_H))
-            {
-                map[j * BLOCK_W + i] = 1;
-            }
+            map[j * BLOCK_W + i] = 1;
         }
     }
 }
@@ -1179,7 +1176,7 @@ int uncut_fire_forge(UncutReadFile read, UncutAddFile add, void *ctx, char *repo
     smf = read_unit_file(read, ctx, FORGE, "smf", &smfs);
 
     if ((fd == NULL) || (fc == NULL) || (hd == NULL) || (hc == NULL) || (nd == NULL) || (fcs != CRM_SIZE) || (hcs != CRM_SIZE) ||
-        !drm_load(&forge, fd, fds) || !drm_load(&host, hd, hds) || !drm_load(&next, nd, nds))
+        !level_load(&forge, fd, fds) || !level_load(&host, hd, hds) || !level_load(&next, nd, nds))
     {
         snprintf(report, reportSize, "%s, %s or %s isn't on the disc as expected", FORGE, HOST, HOST_NEXT);
         goto done;
@@ -2260,14 +2257,14 @@ int uncut_sunlight_forge(UncutReadFile read, UncutAddFile add, void *ctx, char *
     hd = read_unit_file(read, ctx, SUN_HOST, "drm", &hds);
     hc = read_unit_file(read, ctx, SUN_HOST, "crm", &hcs);
 
-    if ((fd == NULL) || (fc == NULL) || (fcs != CRM_SIZE) || !drm_load(&forge, fd, fds))
+    if ((fd == NULL) || (fc == NULL) || (fcs != CRM_SIZE) || !level_load(&forge, fd, fds))
     {
         snprintf(report, reportSize, "the Lost Levels' %s for it isn't there (Load Lost Levels makes it)", SUN_FORGE);
         goto done;
     }
 
-    if ((od == NULL) || (hd == NULL) || (hc == NULL) || (hcs != CRM_SIZE) || !drm_load(&old, od, ods) ||
-        !drm_load(&host, hd, hds))
+    if ((od == NULL) || (hd == NULL) || (hc == NULL) || (hcs != CRM_SIZE) || !level_load(&old, od, ods) ||
+        !level_load(&host, hd, hds))
     {
         snprintf(report, reportSize, "%s or %s isn't on the disc as expected", SUN_AS, SUN_HOST);
         goto done;

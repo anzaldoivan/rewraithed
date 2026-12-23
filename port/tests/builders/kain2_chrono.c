@@ -783,7 +783,7 @@ static void built_twice(int number)
     long list = (long)get32(im->body + offsetof(Level, PuzzleInstances));
 
     scene(im, number, NULL, 0, nothing, COUNT(nothing));
-    pointer(im, list + 4 + 2 * 4, im->events[im->eventCount - 1]);     /* in event -5's place, which the builder does not read */
+    put32(im->body + list + 4 + 2 * 4, (unsigned long)im->events[im->eventCount - 1]);     /* in event -5's place, which the builder does not read */
 }
 
 static const Refusal refusals[] =
@@ -798,8 +798,8 @@ static const Refusal refusals[] =
     { "under1 has no briefing of count 5", other_briefing, 4, REFUSAL },
     { "nighta4's scene has Dumah in a block", stranger_in_scene, 1, REFUSAL },
     { "nighta4's marker has no sound data", other_magic, 0, REFUSAL },
-    { "chrono1 has -1 sound markers", other_markers, -1, REFUSAL },
-    { "chrono1 has more sound markers than bytes", other_markers, 100000, REFUSAL },
+    { "chrono1 has -1 sound markers", other_markers, -1, "\\kain2\\area\\chrono\\bin\\chrono1.drm isn't on the disc as expected" },
+    { "chrono1 has more sound markers than bytes", other_markers, 100000, "\\kain2\\area\\chrono\\bin\\chrono1.drm isn't on the disc as expected" },
     { "chrono1 has no object list", no_objects, FIGHT_INDEX, REFUSAL },
     { "nighta4.snf has no header", short_dumah_ids, 0x10, REFUSAL },
     { "a wave is larger than nighta4.smf", other_wave, -1, REFUSAL },

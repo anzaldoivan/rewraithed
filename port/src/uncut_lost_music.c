@@ -61,7 +61,7 @@ void uncut_lost_music(UncutReadFile read, UncutAddFile add)
             }
 
             /* an edited unit can name its own music */
-            if (drm_load(&d, in, size) && (g32(&d, L_MUSIC) == 0))
+            if (level_load(&d, in, size) && (g32(&d, L_MUSIC) == 0))
             {
                 at = append(&d, 4);
                 p16(&d, at, areas[i].music[0] | (areas[i].music[1] << 8));

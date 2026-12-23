@@ -580,7 +580,7 @@ int uncut_kain2(UncutReadFile read, UncutAddFile add, void *ctx, char *report, s
         size[i] = 0;
         in[i] = read(ctx, path[i], &size[i]);
 
-        if ((in[i] == NULL) || ((i < LEVELS) && !drm_load(&d[i], in[i], size[i])))
+        if ((in[i] == NULL) || ((i < LEVELS) && !level_load(&d[i], in[i], size[i])))
         {
             snprintf(report, reportSize, "%s isn't on the disc as expected", path[i]);
             goto done;

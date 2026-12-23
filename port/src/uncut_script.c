@@ -16,9 +16,6 @@
 
 #include "uncut_script.h"
 
-/* Level and Event fields */
-#define SFXMKR_SIZE     0x24
-#define EVENT_SIZE      0x1C
 #define OBJECT_SIZE     0x14    /* EventInstanceObject, the largest */
 
 #define SUBLIST         30      /* a script word with an operand */

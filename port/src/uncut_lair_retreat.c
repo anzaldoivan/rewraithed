@@ -521,7 +521,7 @@ static int load_room(UncutReadFile read, void *ctx, const char *unit, Drm *d)
 
     area_path(unit, "drm", path, sizeof(path));
     file = read(ctx, path, &size);
-    loaded = (file != NULL) && drm_load(d, file, size);
+    loaded = (file != NULL) && level_load(d, file, size);
     free(file);
 
     return loaded;
