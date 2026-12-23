@@ -14,6 +14,7 @@
 #include "Game/LOAD3D.h"
 #include "port/cd_drive.h"
 #include "uncut_forges.h"
+#include "uncut_huba16.h"
 #include "uncut_kain2.h"
 #include "uncut_lair_retreat.h"
 #include "uncut_lost_music.h"
@@ -1056,7 +1057,7 @@ static void add_uncut_sunlight_forge(void)
 }
 
 /* -uncut: huba16's health upgrade on its ledge, with the scene every health
- * upgrade has (uncut_forges.c), made from the disc. Not with earlier areas,
+ * upgrade has (uncut_huba16.c), made from the disc. Not with earlier areas,
  * which have their own huba16. */
 static void huba16_add(void *ctx, const char *path, const unsigned char *data, long size)
 {

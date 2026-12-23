@@ -5,7 +5,7 @@
 #ifndef REWRAITHED_UNCUT_TUREL_WATER_H
 #define REWRAITHED_UNCUT_TUREL_WATER_H
 
-#include "uncut_forges.h"   /* Drm */
+#include "uncut_image.h"    /* Drm */
 
 /* Changes the falling water and the rock of mrlock6: 1, or 0 for data that
  * is not as expected. */

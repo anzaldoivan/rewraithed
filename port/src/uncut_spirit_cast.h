@@ -7,7 +7,7 @@
 
 #include <stddef.h>
 
-#include "uncut_forges.h"   /* UncutReadFile, UncutAddFile */
+#include "uncut_image.h"    /* UncutReadFile, UncutAddFile */
 
 #define UNCUT_RAZIEL_DRM "\\kain2\\object\\raziel\\raziel.drm"
 

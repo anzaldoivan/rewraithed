@@ -1,6 +1,6 @@
 /* Level files in the game's layout, for the tests of the start-up builders:
  * intros, events with their scripts, sound markers and sound banks. The writer
- * is the tests' own. It does not use the port's writer (uncut_forges.c), so a
+ * is the tests' own. It does not use the port's writer (uncut_image.c), so a
  * fault there cannot hide here. Only the unit IDs are the port's (hash_unit), and
  * link.c checks them. */
 #ifndef REWRAITHED_TEST_LEVEL_IMAGE_H

@@ -30,10 +30,6 @@
  *  huba12.snf/.smf  aluka47's sounds.
  *
  * huba12 borrows aluka47's bigfile directory (its objects' files).
- *
- * A level is a relocatable memory image: a table of the body offsets that
- * hold pointers, then the body (Level at 0). Growing a list moves what
- * follows it, and every pointer to the moved data follows (grow()).
  */
 #include <math.h>
 #include <stdio.h>
@@ -41,7 +37,6 @@
 #include <string.h>
 
 #include "uncut_forges.h"
-#include "uncut_script.h"   /* copy_intro */
 
 #define FORGE           "aluka47"
 #define FORGE_HOST      "aluka14"
@@ -50,356 +45,23 @@
 #define HOST_NEXT       "huba10"
 #define OLD_UNIT        "huba18"
 
-#define BLOCK_W         512
-#define BLOCK_H         256
-#define CRM_HEADER      36
-#define CRM_SIZE        (CRM_HEADER + BLOCK_W * BLOCK_H * 2)
-
-#define PORTAL_SIZE     0x5C
-#define TREE_SIZE       0x24
-#define NODE_SIZE       0x2C
-#define LEAF_SIZE       0x30
-#define FACE_SIZE       12
-#define VERTEX_SIZE     12
-#define ENTRY_SIZE      12
-
-#define SIGNAL_END      15
-#define SIGNAL_STREAM   18
-
 /* payload length in words per signal number (signalInfoList in SIGNAL.c) */
 static const int signal_length[27] = { 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 0, 0, 0, 6, 2, 1, 1, 1, 1, 0, 1, 1 };
-
-/* --- the memory image --- */
-
-static long le32(const unsigned char *p)
-{
-    return (long)((unsigned long)p[0] | ((unsigned long)p[1] << 8) | ((unsigned long)p[2] << 16) | ((unsigned long)p[3] << 24));
-}
-
-long g32(Drm *d, long off)
-{
-    if ((off < 0) || (off > d->size - 4))
-    {
-        d->bad = 1;
-        return 0;
-    }
-
-    return le32(d->body + off);
-}
-
-void p32(Drm *d, long off, long v)
-{
-    if ((off < 0) || (off > d->size - 4))
-    {
-        d->bad = 1;
-        return;
-    }
-
-    d->body[off] = (unsigned char)v;
-    d->body[off + 1] = (unsigned char)(v >> 8);
-    d->body[off + 2] = (unsigned char)(v >> 16);
-    d->body[off + 3] = (unsigned char)(v >> 24);
-}
-
-int g16(Drm *d, long off)
-{
-    if ((off < 0) || (off > d->size - 2))
-    {
-        d->bad = 1;
-        return 0;
-    }
-
-    return (short)(d->body[off] | (d->body[off + 1] << 8));
-}
-
-void p16(Drm *d, long off, int v)
-{
-    if ((off < 0) || (off > d->size - 2))
-    {
-        d->bad = 1;
-        return;
-    }
-
-    d->body[off] = (unsigned char)v;
-    d->body[off + 1] = (unsigned char)(v >> 8);
-}
-
-static int compare_longs(const void *a, const void *b)
-{
-    long x = *(const long *)a;
-    long y = *(const long *)b;
-
-    return (x < y) ? -1 : (x > y);
-}
-
-static int is_reloc(Drm *d, long off)
-{
-    return bsearch(&off, d->relocs, d->count, sizeof(long), compare_longs) != NULL;
-}
-
-/* a pointer, or 0 where the word isn't one */
-long ptr(Drm *d, long off)
-{
-    return is_reloc(d, off) ? g32(d, off) : 0;
-}
-
-int drm_load(Drm *d, const unsigned char *data, long size)
-{
-    long num, header, i;
-
-    memset(d, 0, sizeof(*d));
-
-    if (size < 4)
-    {
-        return 0;
-    }
-
-    num = le32(data);
-    header = ((num + 512) / 512) * 512 * 4;
-
-    if ((num <= 0) || (num > size / 4) || (header > size) || (4 + num * 4 > size))
-    {
-        return 0;
-    }
-
-    d->size = size - header;
-    d->body = (unsigned char *)malloc(d->size + 4);
-    d->relocs = (long *)malloc((num + 16) * sizeof(long));
-
-    if ((d->body == NULL) || (d->relocs == NULL))
-    {
-        return 0;
-    }
-
-    memcpy(d->body, data + header, d->size);
-
-    for (i = 0; i < num; i++)
-    {
-        long r = le32(data + 4 + i * 4);
-
-        if ((r < 0) || (r + 4 > d->size) || (r & 3))
-        {
-            return 0;
-        }
-
-        d->relocs[i] = r;
-    }
-
-    d->count = num;
-    qsort(d->relocs, d->count, sizeof(long), compare_longs);
-
-    return 1;
-}
-
-void drm_free(Drm *d)
-{
-    free(d->body);
-    free(d->relocs);
-    memset(d, 0, sizeof(*d));
-}
-
-unsigned char *drm_save(Drm *d, long *outSize)
-{
-    long words = ((d->count + 512) / 512) * 512;
-    long total = words * 4 + d->size;
-    unsigned char *out = (unsigned char *)calloc(1, total);
-    long i;
-
-    if (out == NULL)
-    {
-        return NULL;
-    }
-
-    out[0] = (unsigned char)d->count;
-    out[1] = (unsigned char)(d->count >> 8);
-    out[2] = (unsigned char)(d->count >> 16);
-    out[3] = (unsigned char)(d->count >> 24);
-
-    for (i = 0; i < d->count; i++)
-    {
-        unsigned char *p = out + 4 + i * 4;
-
-        p[0] = (unsigned char)d->relocs[i];
-        p[1] = (unsigned char)(d->relocs[i] >> 8);
-        p[2] = (unsigned char)(d->relocs[i] >> 16);
-        p[3] = (unsigned char)(d->relocs[i] >> 24);
-    }
-
-    memcpy(out + words * 4, d->body, d->size);
-    *outSize = total;
-
-    return out;
-}
-
-void add_reloc(Drm *d, long off)
-{
-    long *grown;
-
-    if (is_reloc(d, off))
-    {
-        return;
-    }
-
-    if ((grown = (long *)realloc(d->relocs, (d->count + 1) * sizeof(long))) == NULL)
-    {
-        d->bad = 1;
-        return;
-    }
-
-    d->relocs = grown;
-    d->relocs[d->count++] = off;
-    qsort(d->relocs, d->count, sizeof(long), compare_longs);
-}
-
-/* `n` zero bytes at `at` (a multiple of 4); pointers to `at` or after follow */
-void insert(Drm *d, long at, long n)
-{
-    unsigned char *grown;
-    long i;
-
-    if ((at < 0) || (at > d->size) || (at & 3) || (n & 3) ||
-        ((grown = (unsigned char *)realloc(d->body, d->size + n + 4)) == NULL))
-    {
-        d->bad = 1;
-        return;
-    }
-
-    d->body = grown;
-
-    for (i = 0; i < d->count; i++)
-    {
-        long v = g32(d, d->relocs[i]);
-
-        if (v >= at)
-        {
-            p32(d, d->relocs[i], v + n);
-        }
-    }
-
-    memmove(d->body + at + n, d->body + at, d->size - at);
-    memset(d->body + at, 0, n);
-    d->size += n;
-
-    for (i = 0; i < d->count; i++)
-    {
-        if (d->relocs[i] >= at)
-        {
-            d->relocs[i] += n;
-        }
-    }
-}
-
-static long align4(long v)
-{
-    return (v + 3) & ~3L;
-}
 
 /* a list at `start` (4-byte aligned) of `oldBytes` grows to `newBytes`;
  * what follows it moves */
 static void grow(Drm *d, long start, long oldBytes, long newBytes)
 {
+    long from = (oldBytes + 3) & ~3L, to = (newBytes + 3) & ~3L;
+
     if (start & 3)
     {
         d->bad = 1;
     }
-    else if (align4(newBytes) > align4(oldBytes))
+    else if (to > from)
     {
-        insert(d, start + align4(oldBytes), align4(newBytes) - align4(oldBytes));
+        insert(d, start + from, to - from);
     }
-}
-
-/* `n` zero bytes at the end of the body, 4-byte aligned: their offset */
-long append(Drm *d, long n)
-{
-    long at = align4(d->size);
-    unsigned char *grown = (unsigned char *)realloc(d->body, at + align4(n) + 4);
-
-    if (grown == NULL)
-    {
-        d->bad = 1;
-        return 0;
-    }
-
-    d->body = grown;
-    memset(d->body + d->size, 0, at + align4(n) - d->size);
-    d->size = at + align4(n);
-
-    return at;
-}
-
-/* a list of 2-byte entries (packed against what follows, so it can't grow
- * where it is) pointed to by the pointer at `field`, from `oldBytes` to
- * `newBytes`: moved to the end of the body; its new place */
-long move_to_end(Drm *d, long field, long oldBytes, long newBytes)
-{
-    long from = ptr(d, field), at;
-
-    if (from == 0)
-    {
-        d->bad = 1;
-        return 0;
-    }
-
-    at = append(d, newBytes);
-
-    if (!d->bad)
-    {
-        memcpy(d->body + at, d->body + from, (size_t)oldBytes);
-        p32(d, field, at);
-    }
-
-    return at;
-}
-
-/* --- level fields --- */
-
-#define T(d)            g32(d, 0)
-#define T_NUMVERTICES   0x10
-#define T_NUMFACES      0x14
-#define T_NUMNORMALS    0x18
-#define T_VERTICES      0x1C
-#define T_FACES         0x20
-#define T_NORMALS       0x24
-#define T_PORTALS       0x30
-#define T_TEXSTART      0x34
-#define T_TEXEND        0x38
-#define T_MORPHDIFF     0x3C
-#define T_MORPHCOLOR    0x40
-#define T_NUMTREES      0x44
-#define T_TREES         0x48
-#define T_MORPHNORMALS  0x4C
-#define T_SIGNALS       0x50
-
-/* LOAD_HashUnit */
-long hash_unit(const char *name)
-{
-    int last = 0, hash = 0, num = 0, flag = 0;
-    const char *c;
-
-    for (c = name; *c != 0; c++)
-    {
-        int val = *c;
-
-        if ((val >= '0') && (val <= '9'))
-        {
-            num = num * 10 + (val - '0');
-        }
-        else
-        {
-            val -= ((val >= 'A') && (val <= 'Z')) ? 'A' : 'a';
-            hash <<= 2;
-            hash += (flag != 0) ? (val - last) << 5 : val - last;
-            flag ^= 1;
-            last = val;
-        }
-    }
-
-    return (short)(hash + num);
-}
-
-void area_path(const char *unit, const char *ext, char *out, size_t size)
-{
-    snprintf(out, size, "\\kain2\\area\\%.*s\\bin\\%s.%s", (int)strcspn(unit, "0123456789"), unit, unit, ext);
 }
 
 /* the stream unit portal to `unit` ("<unit>,<n>"), or -1 */
@@ -426,18 +88,6 @@ static long find_portal(Drm *d, const char *unit)
     }
 
     return -1;
-}
-
-void set_name16(Drm *d, long off, const char *name)
-{
-    if ((off < 0) || (off + 16 > d->size))
-    {
-        d->bad = 1;
-        return;
-    }
-
-    memset(d->body + off, 0, 16);
-    memcpy(d->body + off, name, strlen(name) < 15 ? strlen(name) : 15);
 }
 
 /* every stream signal of the signal list that leads to `old` leads to
@@ -1170,31 +820,6 @@ static void mark(unsigned char *map, int x, int y, int w, int h)
     }
 }
 
-/* a texture entry's texels and colour table, in the block (x - 512) */
-void read_tex(const unsigned char *e, Tex *x)
-{
-    int clut = e[2] | (e[3] << 8), tpage = e[6] | (e[7] << 8);
-    int mode = (tpage >> 7) & 3, per = (mode == 0) ? 4 : ((mode == 1) ? 2 : 1);
-    int px = (tpage & 15) * 64 - BLOCK_W, py = ((tpage >> 4) & 1) * 256;
-    int umin = e[0], umax = e[0], vmin = e[1], vmax = e[1], k;
-
-    for (k = 1; k < 3; k++)
-    {
-        umin = (e[4 * k] < umin) ? e[4 * k] : umin;
-        umax = (e[4 * k] > umax) ? e[4 * k] : umax;
-        vmin = (e[4 * k + 1] < vmin) ? e[4 * k + 1] : vmin;
-        vmax = (e[4 * k + 1] > vmax) ? e[4 * k + 1] : vmax;
-    }
-
-    x->x0 = px + umin / per;
-    x->x1 = px + umax / per;
-    x->y0 = py + vmin;
-    x->y1 = py + vmax;
-    x->clutX = (clut & 63) * 16 - BLOCK_W;
-    x->clutY = clut >> 6;
-    x->clutW = (mode == 0) ? 16 : 256;
-}
-
 /* the places a unit's textures take in the block */
 static void mark_unit(Drm *d, unsigned char *map)
 {
@@ -1282,16 +907,6 @@ static int is_free(const unsigned char *taken, int x, int y, int w, int h)
     }
 
     return 1;
-}
-
-void copy_rect(unsigned short *to, int tx, int ty, const unsigned short *from, int fx, int fy, int w, int h)
-{
-    int j;
-
-    for (j = 0; j < h; j++)
-    {
-        memcpy(to + (ty + j) * BLOCK_W + tx, from + (fy + j) * BLOCK_W + fx, (size_t)w * 2);
-    }
 }
 
 static int find_root(int *parent, int i)
@@ -1538,23 +1153,6 @@ done:
 
 /* --- all of it --- */
 
-static unsigned char *read_unit(UncutReadFile read, void *ctx, const char *unit, const char *ext, long *size)
-{
-    char path[64];
-
-    area_path(unit, ext, path, sizeof(path));
-    *size = 0;
-    return read(ctx, path, size);
-}
-
-static void add_unit(UncutAddFile add, void *ctx, const char *unit, const char *ext, const unsigned char *data, long size)
-{
-    char path[64];
-
-    area_path(unit, ext, path, sizeof(path));
-    add(ctx, path, data, size);
-}
-
 int uncut_fire_forge(UncutReadFile read, UncutAddFile add, void *ctx, char *report, size_t reportSize)
 {
     unsigned char *fd = NULL, *fc = NULL, *hd = NULL, *hc = NULL, *nd = NULL, *snf = NULL, *smf = NULL;
@@ -1572,13 +1170,13 @@ int uncut_fire_forge(UncutReadFile read, UncutAddFile add, void *ctx, char *repo
     memset(&host, 0, sizeof(host));
     memset(&next, 0, sizeof(next));
 
-    fd = read_unit(read, ctx, FORGE, "drm", &fds);
-    fc = read_unit(read, ctx, FORGE, "crm", &fcs);
-    hd = read_unit(read, ctx, HOST, "drm", &hds);
-    hc = read_unit(read, ctx, HOST, "crm", &hcs);
-    nd = read_unit(read, ctx, HOST_NEXT, "drm", &nds);
-    snf = read_unit(read, ctx, FORGE, "snf", &snfs);
-    smf = read_unit(read, ctx, FORGE, "smf", &smfs);
+    fd = read_unit_file(read, ctx, FORGE, "drm", &fds);
+    fc = read_unit_file(read, ctx, FORGE, "crm", &fcs);
+    hd = read_unit_file(read, ctx, HOST, "drm", &hds);
+    hc = read_unit_file(read, ctx, HOST, "crm", &hcs);
+    nd = read_unit_file(read, ctx, HOST_NEXT, "drm", &nds);
+    snf = read_unit_file(read, ctx, FORGE, "snf", &snfs);
+    smf = read_unit_file(read, ctx, FORGE, "smf", &smfs);
 
     if ((fd == NULL) || (fc == NULL) || (hd == NULL) || (hc == NULL) || (nd == NULL) || (fcs != CRM_SIZE) || (hcs != CRM_SIZE) ||
         !drm_load(&forge, fd, fds) || !drm_load(&host, hd, hds) || !drm_load(&next, nd, nds))
@@ -1800,21 +1398,21 @@ int uncut_fire_forge(UncutReadFile read, UncutAddFile add, void *ctx, char *repo
         outCrm[CRM_HEADER + 2 * k + 1] = (unsigned char)(block[k] >> 8);
     }
 
-    add_unit(add, ctx, NEW_UNIT, "drm", outForge, outForgeSize);
+    add_unit_file(add, ctx, NEW_UNIT, "drm", outForge, outForgeSize);
     memcpy(outCrm, fc, CRM_HEADER);
-    add_unit(add, ctx, NEW_UNIT, "crm", outCrm, CRM_SIZE);
-    add_unit(add, ctx, HOST, "drm", outHost, outHostSize);
+    add_unit_file(add, ctx, NEW_UNIT, "crm", outCrm, CRM_SIZE);
+    add_unit_file(add, ctx, HOST, "drm", outHost, outHostSize);
     memcpy(outCrm, hc, CRM_HEADER);
-    add_unit(add, ctx, HOST, "crm", outCrm, CRM_SIZE);
+    add_unit_file(add, ctx, HOST, "crm", outCrm, CRM_SIZE);
 
     if (snf != NULL)
     {
-        add_unit(add, ctx, NEW_UNIT, "snf", snf, snfs);
+        add_unit_file(add, ctx, NEW_UNIT, "snf", snf, snfs);
     }
 
     if (smf != NULL)
     {
-        add_unit(add, ctx, NEW_UNIT, "smf", smf, smfs);
+        add_unit_file(add, ctx, NEW_UNIT, "smf", smf, smfs);
     }
 
     snprintf(report, reportSize, "%s (%s turned, %d wall faces at its doorway, %d texture regions and %d colour tables moved)",
@@ -2497,7 +2095,7 @@ static int sun_signal(Drm *d, const unsigned char *msig, int planeX)
     long start = ptr(d, 0xD0), end = ptr(d, 0xD4), at, i, t, faces, signals, nf, verts;
     int n = 0;
 
-    if ((start == 0) || (end < start) || !is_reloc(d, 0xD4))
+    if ((start == 0) || (end < start))
     {
         return 0;
     }
@@ -2656,11 +2254,11 @@ int uncut_sunlight_forge(UncutReadFile read, UncutAddFile add, void *ctx, char *
     memset(&old, 0, sizeof(old));
     memset(&host, 0, sizeof(host));
 
-    fd = read_unit(read, ctx, SUN_FORGE, "drm", &fds);
-    fc = read_unit(read, ctx, SUN_FORGE, "crm", &fcs);
-    od = read_unit(read, ctx, SUN_AS, "drm", &ods);
-    hd = read_unit(read, ctx, SUN_HOST, "drm", &hds);
-    hc = read_unit(read, ctx, SUN_HOST, "crm", &hcs);
+    fd = read_unit_file(read, ctx, SUN_FORGE, "drm", &fds);
+    fc = read_unit_file(read, ctx, SUN_FORGE, "crm", &fcs);
+    od = read_unit_file(read, ctx, SUN_AS, "drm", &ods);
+    hd = read_unit_file(read, ctx, SUN_HOST, "drm", &hds);
+    hc = read_unit_file(read, ctx, SUN_HOST, "crm", &hcs);
 
     if ((fd == NULL) || (fc == NULL) || (fcs != CRM_SIZE) || !drm_load(&forge, fd, fds))
     {
@@ -2804,10 +2402,10 @@ int uncut_sunlight_forge(UncutReadFile read, UncutAddFile add, void *ctx, char *
 
     memcpy(outCrm, hc, CRM_HEADER);
     memcpy(outCrm + CRM_HEADER, fc + CRM_HEADER, CRM_SIZE - CRM_HEADER);
-    add_unit(add, ctx, SUN_FORGE, "drm", outForge, outForgeSize);
-    add_unit(add, ctx, SUN_FORGE, "crm", fc, CRM_SIZE);
-    add_unit(add, ctx, SUN_HOST, "drm", outHost, outHostSize);
-    add_unit(add, ctx, SUN_HOST, "crm", outCrm, CRM_SIZE);
+    add_unit_file(add, ctx, SUN_FORGE, "drm", outForge, outForgeSize);
+    add_unit_file(add, ctx, SUN_FORGE, "crm", fc, CRM_SIZE);
+    add_unit_file(add, ctx, SUN_HOST, "drm", outHost, outHostSize);
+    add_unit_file(add, ctx, SUN_HOST, "crm", outCrm, CRM_SIZE);
 
     snprintf(report, reportSize, "%s in %s's place (its tunnel ending on %s's doorway: %d vertices moved; %d signal faces)",
         SUN_FORGE, SUN_AS, SUN_HOST, movedVerts, signalFaces);
@@ -2826,410 +2424,5 @@ done:
     free(outHost);
     free(outCrm);
     free(signalVertex);
-    return ok;
-}
-
-/* --- huba16's health upgrade ---
- *
- * With -uncut, huba16's EAGGOTS (3290, on its ledge; never in the unit's
- * object list, so it never appeared) becomes a health upgrade, healthu,
- * turned toward the room, and healthu joins the object list. Its UniqueID
- * is one no unit uses (lost_levels.c, NEW_UNIQUE_ID): scripts find
- * instances by it in every loaded unit, and huba16's highest + 1, 3297, is
- * the camera path of huba10's lever, which then found the upgrade.
- *
- * Every health upgrade on the disc comes with an event of its unit's: as
- * Raziel nears it (640), the first of the whole game (a flag of unit
- * -9233's event 1, every one's) shows it, Raziel looking at it and saying
- * so (voice 402). huba16 gets huba18's, with its markers and camera paths:
- * placed about the upgrade as huba18's are about its own, the floor (242
- * under huba18's upgrade) on the ledge's (4800), turned 225 so the cameras
- * look from over the room (the ledge's open side) and Raziel along the
- * ledge, the far shot (huba18's 4991 away, outside huba16) 2800 away, over
- * the room's floor. They take UniqueIDs 6462 on, the event number after
- * huba16's own. */
-
-#define HUBA16              "huba16"
-#define HUBA16_SCENE_FROM   "huba18"
-#define HUBA16_UPGRADE_ID   6453
-#define HUBA16_SCENE_ID     6462        /* lost_levels.c, NEW_UNIQUE_ID: 6450-6461 are taken */
-#define HUBA16_TURN         2560        /* 225 degrees */
-#define HUBA16_FAR          2800
-
-static const unsigned char huba16_healthu[INTRO_SIZE] =
-{
-    'h', 'e', 'a', 'l', 't', 'h', 'u', 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0,                         /* intronum */
-    0x35, 0x19, 0, 0,                   /* UniqueID 6453 */
-    0, 0, 0, 0, 0x00, 0x02, 0, 0,       /* rotation z 512 */
-    0xC0, 0x2D, 0xF1, 0xDE, 0xC0, 0x12, /* position 11712, -8463, 4800 */
-    0xBD, 0x00,                         /* maxRad 189 */
-    0xFC, 0x8C, 0, 0,                   /* maxRadSq */
-};
-
-/* the intro list grown by `more` at the body's end: its new place (the old
- * one's pointers and the pointers into it follow) */
-long grow_intros(Drm *d, int more)
-{
-    long t = T(d), list = ptr(d, t + 0x0C), count = g32(d, t + 0x08), at, i, bytes = count * INTRO_SIZE;
-
-    at = append(d, (count + more) * INTRO_SIZE);
-
-    if (d->bad)
-    {
-        return 0;
-    }
-
-    memcpy(d->body + at, d->body + list, (size_t)bytes);
-
-    for (i = 0; i < d->count; i++)
-    {
-        long v = g32(d, d->relocs[i]);
-
-        if ((v >= list) && (v < list + bytes))
-        {
-            p32(d, d->relocs[i], v - list + at);
-        }
-    }
-
-    for (i = 0; i < d->count; i++)
-    {
-        if ((d->relocs[i] >= list) && (d->relocs[i] < list + bytes))
-        {
-            d->relocs[i] += at - list;
-        }
-    }
-
-    qsort(d->relocs, d->count, sizeof(long), compare_longs);
-
-    p32(d, t + 0x08, count + more);
-
-    if (list == 0)      /* the unit had no intros: its two pointers */
-    {
-        p32(d, t + 0x0C, at);
-        add_reloc(d, t + 0x0C);
-        p32(d, 0x7C, at);
-        add_reloc(d, 0x7C);
-    }
-
-    if ((g32(d, 0x78) == count) && (g32(d, 0x7C) == at))
-    {
-        p32(d, 0x78, count + more);
-    }
-
-    return at;
-}
-
-/* `name` joins the object list (16-byte names, then 255): a longer copy at
- * the body's end */
-void add_object_name(Drm *d, const char *name)
-{
-    long names = ptr(d, 0x8C), end, newNames;
-
-    if (names == 0)
-    {
-        d->bad = 1;
-        return;
-    }
-
-    for (end = names; (end + 16 <= d->size) && (d->body[end] != 255); end += 16)
-    {
-    }
-
-    newNames = append(d, end - names + 16 + 4);
-
-    if (d->bad)
-    {
-        return;
-    }
-
-    memcpy(d->body + newNames, d->body + names, (size_t)(end - names));
-    strncpy((char *)d->body + newNames + (end - names), name, 15);
-    d->body[newNames + (end - names) + 16] = 255;
-    p32(d, 0x8C, newNames);
-}
-
-/* `n` bytes of `s` at `from` copied to the end of `d`: their offset */
-long copy_in(Drm *d, Drm *s, long from, long n)
-{
-    long at;
-
-    if ((from <= 0) || (from + n > s->size))
-    {
-        d->bad = 1;
-        return 0;
-    }
-
-    at = append(d, n);
-
-    if (!d->bad)
-    {
-        memcpy(d->body + at, s->body + from, (size_t)n);
-    }
-
-    return at;
-}
-
-/* huba18's upgrade scene, as huba16's: the new event's number, or 0 */
-static int huba16_scene(Drm *d, Drm *s, long upgrade)
-{
-    long sIntros = ptr(s, T(s) + 0x0C), sCount = g32(s, T(s) + 0x08), pi = ptr(s, 0xDC), ev, list, i, k;
-    long dIntros, dCount = g32(d, T(d) + 0x08), dpi = ptr(d, 0xDC), newEv, newList, events, unit = g32(d, 0xF8);
-    Turn turn = { { 0, 0, 0 }, { 0, 0, 0 }, HUBA16_TURN, HUBA16_FAR };
-    int n, made = 0, number = 0, nact;
-    long source[8];
-
-    turn.to[0] = g16(d, upgrade + 0x20);
-    turn.to[1] = g16(d, upgrade + 0x22);
-    turn.to[2] = g16(d, upgrade + 0x24) + 242;      /* huba18's upgrade, over its floor */
-
-    if ((pi == 0) || (g32(s, pi) != 1) || (dpi == 0) || (g32(d, dpi) <= 0))
-    {
-        return 0;
-    }
-
-    ev = ptr(s, pi + 4);
-    n = g16(s, ev + 2);
-    nact = s->body[ev + 4];
-    list = ptr(s, ev + 0x10);
-
-    /* its instances: the upgrade, and the intros that go with it */
-    for (k = 0; k < n; k++)
-    {
-        long ob = ptr(s, list + k * 4), id;
-
-        if (g16(s, ob) != 1)
-        {
-            continue;
-        }
-
-        id = g32(s, ob + 8);
-
-        for (i = 0; (i < sCount) && (g32(s, sIntros + i * INTRO_SIZE + 0x14) != id); i++)
-        {
-        }
-
-        if (i == sCount)
-        {
-            return 0;
-        }
-
-        if (memcmp(s->body + sIntros + i * INTRO_SIZE, "healthu", 8) == 0)
-        {
-            turn.from[0] = g16(s, sIntros + i * INTRO_SIZE + 0x20);
-            turn.from[1] = g16(s, sIntros + i * INTRO_SIZE + 0x22);
-            turn.from[2] = g16(s, sIntros + i * INTRO_SIZE + 0x24);
-            source[k] = -1;
-        }
-        else if (made < 6)
-        {
-            source[k] = sIntros + i * INTRO_SIZE;
-            made++;
-        }
-        else
-        {
-            return 0;
-        }
-    }
-
-    if ((turn.from[0] == 0) && (turn.from[1] == 0) && (turn.from[2] == 0))
-    {
-        return 0;
-    }
-
-    /* the intros: copied, placed, with UniqueIDs of their own */
-    dIntros = grow_intros(d, made);
-    made = 0;
-
-    for (k = 0; (k < n) && !d->bad; k++)
-    {
-        long ob = ptr(s, list + k * 4);
-
-        if ((g16(s, ob) != 1) || (source[k] < 0))
-        {
-            continue;
-        }
-
-        if ((g32(s, source[k] + 0x30) != 0) || !copy_intro(d, dIntros + (dCount + made) * INTRO_SIZE, s, source[k], &turn))
-        {
-            return 0;       /* data or a signal: not as expected */
-        }
-
-        p32(d, dIntros + (dCount + made) * INTRO_SIZE + 0x14, HUBA16_SCENE_ID + made);
-        source[k] = HUBA16_SCENE_ID + made;     /* now its UniqueID */
-        made++;
-    }
-
-    /* the event: numbered after huba16's own */
-    for (i = 0; i < g32(d, dpi); i++)
-    {
-        int e = g16(d, ptr(d, dpi + 4 + i * 4));
-
-        number = (e >= number) ? e + 1 : number;
-    }
-
-    newEv = copy_in(d, s, ev, 0x1C);
-    newList = append(d, (long)n * 4);
-
-    if (d->bad)
-    {
-        return 0;
-    }
-
-    p16(d, newEv, number);
-    p32(d, newEv + 0x10, newList);
-    add_reloc(d, newEv + 0x10);
-
-    for (k = 0; (k < n) && !d->bad; k++)
-    {
-        long ob = ptr(s, list + k * 4), nob;
-        int type = g16(s, ob);
-
-        if ((type != 1) && (type != 3))
-        {
-            return 0;
-        }
-
-        nob = copy_in(d, s, ob, (type == 1) ? 0x14 : 0x0C);
-
-        if (type == 1)
-        {
-            p32(d, nob + 4, unit);
-            p32(d, nob + 8, (source[k] < 0) ? HUBA16_UPGRADE_ID : source[k]);
-        }
-
-        p32(d, newList + k * 4, nob);
-        add_reloc(d, newList + k * 4);
-    }
-
-    /* its conditions and actions, with their code */
-    for (i = 0x14; (i <= 0x18) && !d->bad; i += 4)
-    {
-        long sl = ptr(s, ev + i), nl;
-
-        if (sl == 0)
-        {
-            continue;
-        }
-
-        nl = append(d, (long)nact * 4);
-        p32(d, newEv + i, nl);
-        add_reloc(d, newEv + i);
-
-        for (k = 0; (k < nact) && !d->bad; k++)
-        {
-            long sp = ptr(s, sl + k * 4), np, code;
-
-            if (sp == 0)
-            {
-                continue;
-            }
-
-            np = copy_in(d, s, sp, 8);
-            code = copy_in(d, s, ptr(s, sp + 4), (long)(g16(s, sp) & 0xFFFF) * 2);
-            p32(d, np + 4, code);
-            add_reloc(d, np + 4);
-            p32(d, nl + k * 4, np);
-            add_reloc(d, nl + k * 4);
-        }
-    }
-
-    /* huba16's events, and the new one */
-    events = append(d, 4 + (g32(d, dpi) + 1) * 4);
-
-    if (d->bad)
-    {
-        return 0;
-    }
-
-    p32(d, events, g32(d, dpi) + 1);
-
-    for (i = 0; i < g32(d, dpi); i++)
-    {
-        p32(d, events + 4 + i * 4, ptr(d, dpi + 4 + i * 4));
-        add_reloc(d, events + 4 + i * 4);
-    }
-
-    p32(d, events + 4 + i * 4, newEv);
-    add_reloc(d, events + 4 + i * 4);
-    p32(d, 0xDC, events);
-
-    return d->bad ? 0 : number;
-}
-
-int uncut_huba16(UncutReadFile read, UncutAddFile add, void *ctx, char *report, size_t reportSize)
-{
-    unsigned char *hd = NULL, *sd = NULL, *out = NULL;
-    long hds, sds, outSize = 0, intros, count, i, upgrade = -1;
-    Drm d, s;
-    int ok = 0, number;
-
-    memset(&d, 0, sizeof(d));
-    memset(&s, 0, sizeof(s));
-
-    hd = read_unit(read, ctx, HUBA16, "drm", &hds);
-    sd = read_unit(read, ctx, HUBA16_SCENE_FROM, "drm", &sds);
-
-    if ((hd == NULL) || (sd == NULL) || !drm_load(&d, hd, hds) || !drm_load(&s, sd, sds))
-    {
-        snprintf(report, reportSize, "%s or %s isn't on the disc as expected", HUBA16, HUBA16_SCENE_FROM);
-        goto done;
-    }
-
-    intros = ptr(&d, T(&d) + 0x0C);
-    count = g32(&d, T(&d) + 0x08);
-
-    for (i = 0; i < count; i++)
-    {
-        long it = intros + i * INTRO_SIZE;
-
-        if ((memcmp(d.body + it, "EAGGOTS", 8) == 0) && (g32(&d, it + 0x14) == 3290))
-        {
-            upgrade = it;
-        }
-    }
-
-    /* not the disc's huba16, or its EAGGOTS has data, a spline or a signal */
-    if ((upgrade < 0) || g32(&d, upgrade + 0x30) || g32(&d, upgrade + 0x38) || g32(&d, upgrade + 0x3C) ||
-        (ptr(&d, 0x8C) == 0))
-    {
-        snprintf(report, reportSize, "%s isn't the disc's", HUBA16);
-        goto done;
-    }
-
-    memcpy(d.body + upgrade, huba16_healthu, INTRO_SIZE);
-    add_object_name(&d, "healthu");
-
-    if (d.bad)
-    {
-        snprintf(report, reportSize, "no memory");
-        goto done;
-    }
-
-    /* the upgrade's intro, found again: the scene moves the intro list */
-    if ((number = huba16_scene(&d, &s, upgrade)) == 0)
-    {
-        snprintf(report, reportSize, "%s's health upgrade scene isn't as expected", HUBA16_SCENE_FROM);
-        goto done;
-    }
-
-    out = drm_save(&d, &outSize);
-
-    if (d.bad || (out == NULL))
-    {
-        snprintf(report, reportSize, "no memory");
-        goto done;
-    }
-
-    add_unit(add, ctx, HUBA16, "drm", out, outSize);
-    snprintf(report, reportSize, "EAGGOTS is a health upgrade (healthu), with %s's scene as event %d", HUBA16_SCENE_FROM, number);
-    ok = 1;
-
-done:
-    drm_free(&d);
-    drm_free(&s);
-    free(hd);
-    free(sd);
-    free(out);
     return ok;
 }

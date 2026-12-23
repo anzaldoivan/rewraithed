@@ -6,7 +6,7 @@
 
 #include <stddef.h>
 
-#include "uncut_forges.h"   /* UncutReadFile, UncutAddFile */
+#include "uncut_image.h"    /* UncutReadFile, UncutAddFile */
 
 #define UNCUT_KAIN2_CHRONO1     "\\kain2\\area\\chrono\\bin\\chrono1.drm"
 #define UNCUT_KAIN2_CHRONO18    "\\kain2\\area\\chrono\\bin\\chrono18.drm"

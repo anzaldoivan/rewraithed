@@ -7,7 +7,7 @@
 
 #include "Game/EXTRA.h"      /* ATTR_*, EVENT_ID_* */
 
-#include "uncut_forges.h"   /* Drm */
+#include "uncut_image.h"    /* Drm */
 
 /* Level and Event fields */
 #define L_EVENTS        0xDC    /* PuzzleInstances: a count, then the events */

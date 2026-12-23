@@ -6,6 +6,8 @@
  *
  * It checks what must be true of any level file, and no value of the discs. The
  * files that the builders make stay in memory. */
+#include "uncut_forges.h"
+#include "uncut_huba16.h"
 #include "uncut_kain2.h"
 #include "uncut_lair_retreat.h"
 #include "uncut_lost_music.h"

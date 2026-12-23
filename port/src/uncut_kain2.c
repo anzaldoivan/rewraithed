@@ -26,7 +26,7 @@
 #define ELDER_UNIT      "under1"
 #define ARIEL_UNIT      "pillars1"
 
-/* lost_levels.c, NEW_UNIQUE_ID: 6450 to 6467 are taken (uncut_forges.c).
+/* lost_levels.c, NEW_UNIQUE_ID: 6450 to 6467 are taken (uncut_forges.c, uncut_huba16.c).
  * The six cameras of kain2_fight have the IDs from CAMERA_ID. */
 enum
 {

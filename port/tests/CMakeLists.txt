@@ -80,8 +80,8 @@ if(TARGET rewraithed-jly14)
     set_source_files_properties(native/rng_contract_host.c PROPERTIES COMPILE_DEFINITIONS PORT_NATIVE)   # libc's rand
 
     # the port's files that make level files
-    set(room_modules "uncut_link;uncut_script;uncut_forges;lost_levels")
-    game_regression(kain2_chrono builders/kain2_chrono.c "uncut_kain2;uncut_script;uncut_forges;EVENT;LOAD3D;RESOLVE;SPLINE" RETAIL)
+    set(room_modules "uncut_link;uncut_script;uncut_image;lost_levels")
+    game_regression(kain2_chrono builders/kain2_chrono.c "uncut_kain2;uncut_script;uncut_image;EVENT;LOAD3D;RESOLVE;SPLINE" RETAIL)
     game_regression(turel_scene builders/turel_scene.c
         "uncut_turel_scene;uncut_turel_water;${room_modules};EVENT;LOAD3D;RESOLVE;SPLINE" RETAIL)
     game_regression(lair_retreat builders/lair_retreat.c
@@ -93,16 +93,16 @@ if(TARGET rewraithed-jly14)
     game_regression(morlock_caves builders/morlock_caves.c "uncut_morlock_caves;${room_modules}" RETAIL)
     game_regression(morlock_water builders/morlock_water.c
         "uncut_morlock_water;${room_modules};EVENT;LOAD3D;PIPE3D;RESOLVE;SAVEINFO;SPLINE" RETAIL PARTIAL)
-    game_regression(lost_music builders/lost_music.c "uncut_lost_music;uncut_forges;LOAD3D;RESOLVE;SOUND" RETAIL PARTIAL
+    game_regression(lost_music builders/lost_music.c "uncut_lost_music;uncut_image;LOAD3D;RESOLVE;SOUND" RETAIL PARTIAL
         WRAP LOAD_DoesFileExist)
     game_regression(spirit_cast_anim builders/spirit_cast_anim.c
-        "uncut_spirit_cast;uncut_forges;uncut_script;LOAD3D;RESOLVE;ANIMG2;ANMG2ILF;POOLMMG2" RETAIL)
+        "uncut_spirit_cast;uncut_image;uncut_script;LOAD3D;RESOLVE;ANIMG2;ANMG2ILF;POOLMMG2" RETAIL)
     game_regression(monster_clip builders/monster_clip.c
-        "uncut_monster_clip;uncut_spirit_cast;uncut_forges;LOAD3D;RESOLVE;MONLIB" RETAIL)
+        "uncut_monster_clip;uncut_spirit_cast;uncut_image;LOAD3D;RESOLVE;MONLIB" RETAIL)
 
     # all builders with the player's own files (REWRAITHED_TEST_FILES), or skipped
     game_regression(disc disc/disc.c
-        "uncut_kain2;uncut_lair_retreat;uncut_lost_music;uncut_monster_clip;uncut_morlock_caves;uncut_morlock_water;uncut_oracle_route;uncut_routes;uncut_smokestack;uncut_spirit_cast;uncut_turel_scene;uncut_turel_water;${room_modules};proto_convert;proto_disc;LOAD3D;RESOLVE" RETAIL)
+        "uncut_forges;uncut_huba16;uncut_kain2;uncut_lair_retreat;uncut_lost_music;uncut_monster_clip;uncut_morlock_caves;uncut_morlock_water;uncut_oracle_route;uncut_routes;uncut_smokestack;uncut_spirit_cast;uncut_turel_scene;uncut_turel_water;${room_modules};proto_convert;proto_disc;LOAD3D;RESOLVE" RETAIL)
     set_tests_properties(disc_retail PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 
     # code that runs in play

@@ -7,7 +7,7 @@
 
 #include <stddef.h>
 
-#include "uncut_forges.h"   /* UncutReadFile, UncutAddFile */
+#include "uncut_image.h"    /* UncutReadFile, UncutAddFile */
 
 #define UNCUT_MORLOCK_DRM "\\kain2\\object\\morlock\\morlock.drm"
 

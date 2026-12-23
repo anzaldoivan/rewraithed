@@ -42,7 +42,7 @@ enum { CATHY15, CATHY8, CATHEDRAL };
 
 static const char *const disc_path[CATHEDRAL] = { "\\kain2\\area\\cathy\\bin\\cathy15.drm", "\\kain2\\area\\cathy\\bin\\cathy8.drm" };
 
-static Drm rooms[LEVELS], disc[CATHEDRAL];      /* the body and its pointers, as uncut_forges.c saves them */
+static Drm rooms[LEVELS], disc[CATHEDRAL];      /* the body and its pointers, as uncut_image.c saves them */
 static unsigned short blocks[ROOMS][BLOCK_H][BLOCK_W];
 static File built[ROOMS][2];            /* .drm, .crm */
 static int added, missing, cut;         /* a file that is not there, one that ends early */

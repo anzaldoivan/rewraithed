@@ -4,39 +4,7 @@
 #ifndef REWRAITHED_UNCUT_LINK_H
 #define REWRAITHED_UNCUT_LINK_H
 
-#include "uncut_forges.h"   /* Drm */
-
-/* Terrain fields, from the level's first word */
-#define T(d)            g32(d, 0)
-#define T_NUMVERTICES   0x10
-#define T_NUMFACES      0x14
-#define T_NUMNORMALS    0x18
-#define T_VERTICES      0x1C
-#define T_FACES         0x20
-#define T_NORMALS       0x24
-#define T_PORTALS       0x30
-#define T_TEXSTART      0x34
-#define T_TEXEND        0x38
-#define T_MORPHCOLOR    0x40
-#define T_NUMTREES      0x44
-#define T_TREES         0x48
-#define T_MORPHNORMALS  0x4C
-#define T_SIGNALS       0x50
-#define PORTAL_SIZE     0x5C
-#define FACE_SIZE       12
-#define VERTEX_SIZE     12
-#define ENTRY_SIZE      12
-#define TREE_SIZE       0x24
-#define NODE_SIZE       0x2C
-#define LEAF_SIZE       0x30
-#define SIGNAL_END      15
-#define SIGNAL_STREAM   18
-
-/* a unit's textures (.crm): the header, then a block of words */
-#define BLOCK_W         512
-#define BLOCK_H         256
-#define CRM_HEADER      36
-#define CRM_SIZE        (CRM_HEADER + BLOCK_W * BLOCK_H * 2)
+#include "uncut_image.h"
 
 /* The first face of the trigger with signal number `num`, or 0. Its second
  * face is the next one. */

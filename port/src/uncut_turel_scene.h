@@ -6,7 +6,7 @@
 
 #include <stddef.h>
 
-#include "uncut_forges.h"   /* UncutReadFile, UncutAddFile */
+#include "uncut_image.h"    /* UncutReadFile, UncutAddFile */
 
 /* the arena, the room below it and the two ways in and out */
 #define UNCUT_TUREL_MRLOCK6     "\\kain2\\area\\mrlock\\bin\\mrlock6.drm"

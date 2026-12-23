@@ -7,7 +7,7 @@
 
 #include <stddef.h>
 
-#include "uncut_forges.h"   /* UncutReadFile, UncutAddFile */
+#include "uncut_image.h"    /* UncutReadFile, UncutAddFile */
 
 /* The Lost Levels' lair2, lair33, retreat6 and retreat7 with the link and its
  * scenes, and the textures of the rooms at the link. The scenes come from the

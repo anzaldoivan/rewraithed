@@ -342,7 +342,7 @@ static int intro_music(Drm *d)
 /* the disc's cameras of the flood (event 6), and its marker at the height of the pit's floor */
 enum { FLOOD_CAMERA_ID = 983, FLOOD_TARGET_ID, CEILING_CAMERA_ID, CEILING_TARGET_ID, WATER_MARKER_ID };
 
-/* lost_levels.c, NEW_UNIQUE_ID: 6450 to 6482 are taken (uncut_forges.c,
+/* lost_levels.c, NEW_UNIQUE_ID: 6450 to 6482 are taken (uncut_forges.c, uncut_huba16.c,
  * defiance_level.c, uncut_kain2.c) */
 enum
 {
