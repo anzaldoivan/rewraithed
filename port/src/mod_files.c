@@ -406,7 +406,7 @@ static void build_unit_directories(void)
 
 /* --- the Spirit Glyph's icon (-uncut, uncut_spirit.c) ---
  * The menu draws it from the eighth cell of the glyph icon sheet, an unused
- * swirl on the July disc. -uncut requires the April 14, 1999 prototype's
+ * swirl. -uncut requires the April 14, 1999 prototype's
  * disc in the proto folder (port/shared/proto_disc.c, pc_main.c). That cell
  * and its palette are replaced by the Spirit Glyph's icon from April's
  * sheet (its fifth cell), and the sheet is served as a mods file. A
@@ -422,12 +422,12 @@ int port_has_flag(const char *name);  /* pc_main.c */
 #define ICON_HEADER         36      /* file header and the image block's */
 #define ICON_ROW            32      /* 64 4-bit texels, or a 16-colour palette */
 #define ICON_CELL_ROWS      31
-#define ICON_JULY_SWIRL     7
+#define ICON_SWIRL          7
 #define ICON_APRIL_SPIRIT   4
 
-/* a file of the July disc's BIGFILE.DAT by hash, before the loader has read
+/* a file of the running game's BIGFILE.DAT by hash, before the loader has read
  * its directories: every directory is searched */
-static unsigned char *read_july_file(long hash, long *size)
+static unsigned char *read_disc_file(long hash, long *size)
 {
     unsigned char word[4];
     unsigned char *dirs;
@@ -492,9 +492,9 @@ static void add_proto_assets(void)
 {
     char image[600];
     char problem[700];
-    unsigned char *july;
+    unsigned char *sheet;
     unsigned char *april;
-    long julySize = 0;
+    long sheetSize = 0;
     long aprilSize = 0;
 
     if (!port_has_flag("-uncut") || have_mod_file(ICON_SHEET))
@@ -508,24 +508,24 @@ static void add_proto_assets(void)
         return;
     }
 
-    july = read_july_file(LOAD_HashName(ICON_SHEET), &julySize);
+    sheet = read_disc_file(LOAD_HashName(ICON_SHEET), &sheetSize);
     april = proto_disc_read(image, ICON_SHEET, &aprilSize);
 
-    if (icon_sheet_ok(july, julySize) && icon_sheet_ok(april, aprilSize))
+    if (icon_sheet_ok(sheet, sheetSize) && icon_sheet_ok(april, aprilSize))
     {
-        memcpy(july + ICON_HEADER + ICON_JULY_SWIRL * ICON_CELL_ROWS * ICON_ROW,
+        memcpy(sheet + ICON_HEADER + ICON_SWIRL * ICON_CELL_ROWS * ICON_ROW,
             april + ICON_HEADER + ICON_APRIL_SPIRIT * ICON_CELL_ROWS * ICON_ROW, ICON_CELL_ROWS * ICON_ROW);
-        memcpy(july + ICON_HEADER + (255 - ICON_JULY_SWIRL) * ICON_ROW,
+        memcpy(sheet + ICON_HEADER + (255 - ICON_SWIRL) * ICON_ROW,
             april + ICON_HEADER + (255 - ICON_APRIL_SPIRIT) * ICON_ROW, ICON_ROW);
 
-        add_mod_data(ICON_SHEET, july, julySize, "the Spirit Glyph icon from the April prototype");
+        add_mod_data(ICON_SHEET, sheet, sheetSize, "the Spirit Glyph icon from the April prototype");
     }
     else
     {
         printf("[rewraithed] -uncut: no Spirit Glyph icon: the glyph icon sheets are not as expected\n");
     }
 
-    free(july);
+    free(sheet);
     free(april);
 }
 
@@ -773,7 +773,7 @@ static unsigned char *lair_retreat_read(void *ctx, const char *path, long *size)
 {
     unsigned char *data = lost_music_read(ctx, path, size);
 
-    return (data != NULL) ? data : read_july_file(LOAD_HashName((char *)path), size);
+    return (data != NULL) ? data : read_disc_file(LOAD_HashName((char *)path), size);
 }
 
 static void lair_retreat_add(void *ctx, const char *path, const unsigned char *data, long size)
@@ -952,6 +952,20 @@ static void add_uncut_lost_units(void)
     printf("[rewraithed] -uncut: the Lost Levels' own units, from %s\n", folder);
 }
 
+/* 1 with -uncut and no earlier areas chosen. port_earlier_areas_on is not the
+ * same: it is 0 when the Lost Levels are chosen. */
+static int uncut_disc_areas(void)
+{
+    const char *earlier = port_arg("-earlierareas");
+
+    if (earlier == NULL)
+    {
+        earlier = port_settings.earlierAreas;
+    }
+
+    return port_has_flag("-uncut") && ((earlier == NULL) || (earlier[0] == '\0'));
+}
+
 /* -uncut: the Fire Forge (the disc's aluka47, which the Water Forge
  * replaces) as huba12 behind huba11's doorway to huba18, made from the disc
  * (uncut_forges.c); it borrows aluka47's directory. Not with earlier
@@ -959,7 +973,7 @@ static void add_uncut_lost_units(void)
 static unsigned char *fire_forge_read(void *ctx, const char *path, long *size)
 {
     (void)ctx;
-    return read_july_file(LOAD_HashName((char *)path), size);
+    return read_disc_file(LOAD_HashName((char *)path), size);
 }
 
 static void fire_forge_add(void *ctx, const char *path, const unsigned char *data, long size)
@@ -970,15 +984,9 @@ static void fire_forge_add(void *ctx, const char *path, const unsigned char *dat
 
 static void add_uncut_fire_forge(void)
 {
-    const char *earlier = port_arg("-earlierareas");
     char report[256];
 
-    if (earlier == NULL)
-    {
-        earlier = port_settings.earlierAreas;
-    }
-
-    if (!port_has_flag("-uncut") || ((earlier != NULL) && (earlier[0] != '\0')))
+    if (!uncut_disc_areas())
     {
         return;
     }
@@ -1014,7 +1022,7 @@ static unsigned char *sunlight_forge_read(void *ctx, const char *path, long *siz
 
     if (_strnicmp(path, lost, sizeof(lost) - 1) != 0)
     {
-        return read_july_file(LOAD_HashName((char *)path), size);
+        return read_disc_file(LOAD_HashName((char *)path), size);
     }
 
     lost_levels_folder(file, sizeof(file));
@@ -1031,15 +1039,9 @@ static void sunlight_forge_add(void *ctx, const char *path, const unsigned char 
 
 static void add_uncut_sunlight_forge(void)
 {
-    const char *earlier = port_arg("-earlierareas");
     char report[256];
 
-    if (earlier == NULL)
-    {
-        earlier = port_settings.earlierAreas;
-    }
-
-    if (!port_has_flag("-uncut") || ((earlier != NULL) && (earlier[0] != '\0')) || !lost_levels_ready())
+    if (!uncut_disc_areas() || !lost_levels_ready())
     {
         return;
     }
@@ -1064,15 +1066,9 @@ static void huba16_add(void *ctx, const char *path, const unsigned char *data, l
 
 static void add_uncut_huba16(void)
 {
-    const char *earlier = port_arg("-earlierareas");
     char report[256];
 
-    if (earlier == NULL)
-    {
-        earlier = port_settings.earlierAreas;
-    }
-
-    if (!port_has_flag("-uncut") || ((earlier != NULL) && (earlier[0] != '\0')))
+    if (!uncut_disc_areas())
     {
         return;
     }
@@ -1098,15 +1094,9 @@ static void kain2_add(void *ctx, const char *path, const unsigned char *data, lo
 
 static void add_uncut_kain2(void)
 {
-    const char *earlier = port_arg("-earlierareas");
     char report[256];
 
-    if (earlier == NULL)
-    {
-        earlier = port_settings.earlierAreas;
-    }
-
-    if (!port_has_flag("-uncut") || ((earlier != NULL) && (earlier[0] != '\0')))
+    if (!uncut_disc_areas())
     {
         return;
     }
@@ -1136,7 +1126,7 @@ static unsigned char *turel_read(void *ctx, const char *path, long *size)
     data = read_whole_file(file, size);
 
     /* the sound banks and the units that give sounds are the disc's */
-    return (data != NULL) ? data : read_july_file(LOAD_HashName((char *)path), size);
+    return (data != NULL) ? data : read_disc_file(LOAD_HashName((char *)path), size);
 }
 
 static void turel_add(void *ctx, const char *path, const unsigned char *data, long size)
@@ -1336,7 +1326,7 @@ static unsigned char *routes_read(void *ctx, const char *build, const char *path
         return proto_disc_read(image[(strcmp(build, APRIL) == 0) ? PROTO_DISC_APRIL : PROTO_DISC_FEBRUARY], path, size);
     }
 
-    data = read_july_file(LOAD_HashName((char *)path), size);
+    data = read_disc_file(LOAD_HashName((char *)path), size);
 
     return (data != NULL) ? data : lost_music_read(NULL, path, size);
 }
@@ -1350,17 +1340,11 @@ static void routes_add(void *ctx, const char *path, const unsigned char *data, l
 static void add_uncut_routes(void)
 {
     static const char *const unit[] = { "adda1", "adda2" };
-    const char *earlier = port_arg("-earlierareas");
     char report[700];
     char image[PROTO_DISC_COUNT][600];
     int i, found = 1;
 
-    if (earlier == NULL)
-    {
-        earlier = port_settings.earlierAreas;
-    }
-
-    if (!port_has_flag("-uncut") || ((earlier != NULL) && (earlier[0] != '\0')))
+    if (!uncut_disc_areas())
     {
         return;
     }
