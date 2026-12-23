@@ -70,11 +70,11 @@ static void make_fight(int entrance)
     {
         DO, TIMER(2), VOICE(393), TIMER(61),
         PLAYER, ATTR(ATTR_ANIMATE), ATTR(ATTR_HOSTINSTANCE), OBJ(1), SET,
-        PLAYER, ATTR(ATTR_ANIMATE), ATTR(ATTR_ANIMATION), NUM(2), SET,
+        PLAYER, ATTR(ATTR_ANIMATE), ATTR(ATTR_ANIMATION), NUM(6), SET,
         PLAYER, ATTR(ATTR_ANIMATE), ATTR(ATTR_PLAYLOOP), END,
         GAME, ATTR(ATTR_CAMERA), ATTR(ATTR_SMOOTH), NUM(0), SET, TIMER(70),
-        OBJ(0), ATTR(ATTR_LOOKAT), PLAYER, ATTR(ATTR_POSITION), SET, TIMER(25),
-        VOICE(215), GAME, ATTR(ATTR_WAITFORVOICEDONE), END,
+        OBJ(0), ATTR(ATTR_LOOKAT), PLAYER, ATTR(ATTR_POSITION), SET, TIMER(41),
+        VOICE(215), TIMER(8), GAME, ATTR(ATTR_WAITFORVOICEDONE), END,
         TIMER(3), VOICE(477), DONE
     };
     static const short defeat[] =
@@ -156,10 +156,11 @@ static void make_hint(void)
     AT(8, CAMERA(ATTR_SPLINE1), OBJ(2), SET);
     AT(9, CAMERA(ATTR_SPLINE0), OBJ(1), SET);
     AT(10, CAMERA(ATTR_MODE), NUM(5), SET);
-    AT(11, VOICE(403));
-    AT(12, TIMER(120));
-    AT(13, PLAYER, ATTR(ATTR_LOOKAT), OBJ(0), ATTR(ATTR_POSITION), SET);
-    for (int k = 14; k < 22; k++)
+    AT(11, TIMER(6));
+    AT(12, VOICE(403));
+    AT(13, TIMER(90));
+    AT(14, PLAYER, ATTR(ATTR_LOOKAT), OBJ(0), ATTR(ATTR_POSITION), SET);
+    for (int k = 15; k < 22; k++)
     {
         AT(k, TIMER(3));
     }
@@ -179,8 +180,8 @@ static void make_elder(int briefing_count)
     static const short brief_do[] = { DO, TIMER(7), VARIABLE(0, 1), NUM(0), SET, CALL(1), DONE };
     static const short hint_if[] =
     {
-        IF, PLAYER, ATTR(ATTR_POSITION), OBJ(2), ATTR(ATTR_POSITION), AND,
-        VARIABLE(0, 0), NUM(5), AND, VARIABLE(0, 3), NUM(0), AND, ENDIF
+        IF, VARIABLE(0, 3), NUM(0), AND, PLAYER, ATTR(ATTR_POSITION), OBJ(2), ATTR(ATTR_POSITION), AND,
+        VARIABLE(0, 0), NUM(5), AND, ENDIF
     };
     static const short hint_do[] = { DO, TIMER(4), VARIABLE(0, 3), NUM(1), SET, CALL(3), DONE };
     static const short briefing[] =
@@ -257,7 +258,7 @@ static void make_dumah_scene(int stranger)
     }
     AT(195, EFFECT(3, 8));
     AT(200, RAZIEL(ATTR_HOSTINSTANCE), OBJ(5), SET);
-    AT(201, RAZIEL(ATTR_ANIMATION), NUM(3), SET);
+    AT(201, RAZIEL(ATTR_ANIMATION), NUM(7), SET);
     AT(202, RAZIEL(ATTR_START), END);
     AT(206, CAMERA(ATTR_SPLINE0), OBJ(7), SET);
     AT(208, CAMERA(ATTR_MODE), NUM(5), SET);
@@ -580,7 +581,7 @@ static void check_reward(void)
            "effect comblst#3 7 shown\n"
            "wait 4\n"
            "effect comblst#3 8 shown\n"
-           "host animation raziel boshost#0 3 frame 0 mode 1\n"
+           "host animation raziel boshost#0 7 frame 0 mode 1\n"
            "play walsoul#1 to 254\n"
            "wait 3\n"
            "focus raziel\n"
@@ -632,7 +633,7 @@ static void check_meeting(void)
     find_event(FIGHT_INDEX, -1)->processingPuppetShow = 1;
     run(60);
     expect("wait 1\n"
-           "host animation raziel cronhstr#0 2 frame 0 mode 2\n"
+           "host animation raziel cronhstr#0 6 frame 0 mode 2\n"
            "post Kain#0 4000f\n"
            "wait 3\n"
            "voice 477\n");
@@ -708,10 +709,11 @@ static void check_elder(void)
         "rotation raziel 0 0 0\n"
         "wait 2\n"
         "camera campath#41 campath#42\n"
+        "wait 6\n"
         "voice %d\n"
-        "wait 121\n"
+        "wait 91\n"
         "post raziel 4000f\n"
-        "wait 44\n"
+        "wait 41\n"
         "post raziel 4000e 0\n";
     char expected[256];
     Event *elder;

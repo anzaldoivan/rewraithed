@@ -28,7 +28,7 @@ static const char *scenario;
     } \
 } while (0)
 
-enum { LOW = 1000, HIGH = 2600, RISE = 1500, FRAMES = 250, WAIT = 30 }; /* the scene waits for less than the move */
+enum { LOW = 1000, HIGH = 2600, RISE = 1450, FRAMES = 250, WAIT = 30 }; /* the scene waits for less than the move */
 enum { ON = 0x1, ENABLED = 0x2, TURNING_ON = 0x4, TURNING_OFF = 0x8 };  /* a switch's status */
 enum { GROUPS = 5, FLOOR = 5780 };                                      /* the crank in the Lost Levels is lower */
 
@@ -78,7 +78,7 @@ static const short unlock[] =
 static const short turned[] = { IF, VARIABLE(O_PUZZLE, 0), NUM(2), AND, OBJ(O_CRANK), ATTR(ATTR_SWITCHON), END, ENDIF };
 static const short scene[] =
 {
-    DO, PLAYER, ATTR(ATTR_STOPCONTROL), END, WIPE(11, -15), VARIABLE(O_PUZZLE, 0), NUM(3), SET, TIMER(10), PLAYER, ATTR(ATTR_MOVETOPOS), OBJ(O_LOW), SET, TIMER(4),
+    DO, PLAYER, ATTR(ATTR_STOPCONTROL), END, WIPE(11, -15), VARIABLE(O_PUZZLE, 0), NUM(3), SET, OTHER, TIMER(10), PLAYER, ATTR(ATTR_MOVETOPOS), OBJ(O_LOW), SET, TIMER(4),
     SHOT(O_PATH1, O_PATH2), GROUP(3), ATTR(ATTR_UNHIDE), END, GROUP(5), ATTR(ATTR_UNHIDE), END, GROUP(4), ATTR(ATTR_UNHIDE), END, TIMER(6),
     SHOT(O_PATH3, O_PATH2), TIMER(12), SHOT(O_PATH4, O_PATH2), GROUP(1), ATTR(ATTR_WATERMOVEZ), RISE, FRAMES, END, TIMER(WAIT),
     SHOT(O_PATH3, O_PATH2), TIMER(2), GROUP(1), ATTR(ATTR_HIDE), END, GROUP(3), ATTR(ATTR_HIDE), END, GROUP(4), ATTR(ATTR_HIDE), END, GROUP(5), ATTR(ATTR_HIDE), END,

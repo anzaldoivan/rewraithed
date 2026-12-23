@@ -2,8 +2,9 @@
  * levels in the layout of the Lost Levels' four units and of the disc's
  * nighta4, and the objects of Turel and a Turelim. It also makes small sound
  * files. They hold only the intros, objects, statements and sounds that the
- * builder looks for. Event 6 of mrlock6 and event -1 of nighta4 have their
- * statements at the disc's numbers, because the builder takes them by number.
+ * builder looks for. Event 6 of mrlock6 and event -1 of nighta4 are scenes of
+ * the test's own. They have an end of each block at the number where the
+ * builder looks for it, and filler between them.
  * The built files go through the game's loader (LOAD_RelocBinaryData) and
  * its level relocation (EVENT_UpdatePuzzlePointers). Their scripts run in the
  * game's event code (EVENT.c). The stubs write what the scripts do into a
@@ -98,35 +99,18 @@ static const short ledge_place[3] = { -9699, 19192, 1273 };
 /* what a variant of mrlock6 lacks */
 enum
 {
-    AS_THE_DISC, NO_INTRO_END, NO_CONTROL, HAS_MODIFIER, FLOOD_NO_CAMERA, FLOOD_OTHER_CAMERA, FLOOD_NO_TIMER, FLOOD_NO_WATER, FLOOD_TWO_ACTIONS,
+    AS_THE_DISC, NO_INTRO_END, NO_CONTROL, HAS_MODIFIER, FLOOD_OTHER_CAMERA, FLOOD_TWO_ACTIONS,
     GATE_A_NO_KEY, GATE_B_NO_KEY, RESET_NO_CAMERA, RESET_NO_LEVEL
 };
 
 static int vertexCount, textureCount;
 static int chute_page = 0x8;
 
-static short flood_words[600];
-static int flood_count;
+/* event 6: the first and the last statement of each block that the ceiling's scene takes, and its objects */
+static const short flood_blocks[][2] = { { 7, 16 }, { 17, 21 }, { 22, 37 }, { 38, 51 }, { 52, 53 } };
 
-static void words(const short *w, int n, int times)
-{
-    while (times-- > 0)
-    {
-        CHECK(flood_count + n <= COUNT(flood_words));
-        memcpy(flood_words + flood_count, w, (size_t)n * sizeof(short));
-        flood_count += n;
-    }
-}
-
-#define WORDS(times, ...) do { const short w_[] = { __VA_ARGS__ }; words(w_, COUNT(w_), times); } while (0)
-
-/* The objects of event 6, and its action with the disc's 63 statements.
- * Each of the disc's seven chunks is the one chunk here. */
-enum
-{
-    F_FIGHT, F_FLOOD_CAMERA, F_FLOOD_TARGET, F_OLD_CEILING, F_CEILING, F_CHUNK_TREE, F_LAST_CHUNK_TREE,
-    F_CEILING_CAMERA, F_CEILING_TARGET, F_CHUNK, F_CHUTE, F_AREA, F_WATER_MARKER, F_WATER, F_OBJECTS
-};
+enum { WATER_STATEMENT = 55 };        /* any place after the blocks */
+enum { F_WATER, F_CHUNK, F_CEILING, F_CHUTE, F_CEILING_TARGET, F_OLD_CEILING, F_CHUNK_TREE, F_CEILING_CAMERA, F_FIGHT, F_LAST_CHUNK_TREE, F_OBJECTS };
 
 /* The group `tree` gets one leaf with `count` faces of their own vertices.
  * Each vertex has the code `code`, and the first face has the clear one.
@@ -160,65 +144,41 @@ static void faces(Image *im, int tree, int count, int code, int page)
     }
 }
 
-static void make_flood(int lack)
+/* the words of event 6 */
+static void make_flood(void)
 {
-    flood_count = 0;
-    WORDS(1, DO, PLAYER, ATTR(ATTR_STOPCONTROL), END, GAME, ATTR(ATTR_SCREENWIPE), 11, -15, END);
-    /* 3 to 16 */
-    WORDS(1, CAMERA(ATTR_SMOOTH), NUM(2), SET);     /* the disc has 0: 2 does not show in the scene */
-    WORDS(1, CAMERA(ATTR_SPLINE0), OBJ(F_FLOOD_CAMERA), SET, CAMERA_TARGET(F_FLOOD_TARGET), CAMERA_START);
-    WORDS(1, OBJ(F_OLD_CEILING), ATTR(ATTR_HIDE), END, OBJ(F_CEILING), ATTR(ATTR_UNHIDE), END);
-    WORDS(6, OBJ(F_CHUNK_TREE), ATTR(ATTR_UNHIDE), END);
-    WORDS(1, OBJ(F_LAST_CHUNK_TREE), ATTR(ATTR_UNHIDE), END, TIMER(20));
-    /* 17 to 21 */
-    if (lack == FLOOD_NO_CAMERA)
-    {
-        WORDS(1, PLAYER, ATTR(ATTR_STOPCONTROL), END);
-    }
-    else
-    {
-        WORDS(1, CAMERA(ATTR_SMOOTH), NUM(0), SET);
-    }
-    WORDS(1, CAMERA(ATTR_SPLINE0), OBJ(F_CEILING_CAMERA), SET, CAMERA_TARGET(F_CEILING_TARGET), CAMERA_START, TIMER(10));
-    /* 22 to 45: the chunks shake, then fly */
-    WORDS(7, OBJ(F_CHUNK), ATTR(ATTR_SPLINE), ATTR(ATTR_PLAYTO), NUM(20), SET);
-    WORDS(1, TIMER(20));
-    WORDS(7, OBJ(F_CHUNK), ATTR(ATTR_SPLINE), ATTR(ATTR_FRAME), NUM(0), SET);
-    WORDS(1, TIMER(1));
-    WORDS(7, OBJ(F_CHUNK), ATTR(ATTR_SPLINE), ATTR(ATTR_PLAYTO), NUM(30), SET);
-    WORDS(1, TIMER(30));
-    /* 46 to 53: the disc hides six of the seven */
-    WORDS(6, OBJ(F_CHUNK_TREE), ATTR(ATTR_HIDE), END);
-    WORDS(1, OBJ(F_CHUTE), ATTR(ATTR_UNHIDE), END);
-    if (lack == FLOOD_NO_TIMER)
-    {
-        WORDS(1, OBJ(F_CHUTE), ATTR(ATTR_UNHIDE), END);
-    }
-    else
-    {
-        WORDS(1, TIMER(10));
-    }
-    /* 54 to 63: the water, with the data words of its move */
-    WORDS(1, CAMERA(ATTR_SPLINE0), OBJ(F_FLOOD_CAMERA), SET, CAMERA_TARGET(F_FLOOD_TARGET), CAMERA_START);
-    WORDS(1, OBJ(F_AREA), ATTR(ATTR_WATERLEVEL), OBJ(F_WATER_MARKER), ATTR(ATTR_POSITION), ATTR(ATTR_Z), SET);
-    if (lack == FLOOD_NO_WATER)
-    {
-        WORDS(1, OBJ(F_WATER), ATTR(ATTR_UNHIDE), END);
-    }
-    else
-    {
-        WORDS(1, OBJ(F_WATER), ATTR(ATTR_WATERMOVEZ), 1280, 163, END);
-    }
-    WORDS(1, TIMER(163), CAMERA(ATTR_RESTOREMODE), END, GAME, ATTR(ATTR_SCREENWIPE), 11, 15, END);
-    WORDS(1, PLAYER, ATTR(ATTR_STARTCONTROL), END, VARIABLE(F_FIGHT, 0), NUM(2), SET, DONE);
+#define BLOCKS flood_blocks, COUNT(flood_blocks)
+    long_count = long_statement = 0;
+    AT(0, DO);
+    AT(7, OBJ(F_OLD_CEILING), ATTR(ATTR_HIDE), END);
+    AT(9, OBJ(F_LAST_CHUNK_TREE), ATTR(ATTR_UNHIDE), END);
+    AT(11, OBJ(F_CEILING), ATTR(ATTR_UNHIDE), END);
+    AT(13, OBJ(F_CHUNK_TREE), ATTR(ATTR_UNHIDE), END);
+    AT(16, TIMER(6));
+    AT(17, CAMERA(ATTR_SMOOTH), NUM(0), SET);
+    AT(18, CAMERA_TARGET(F_CEILING_TARGET));
+    AT(19, CAMERA(ATTR_SPLINE0), OBJ(F_CEILING_CAMERA), SET);
+    AT(20, CAMERA_START);
+    AT(21, TIMER(7));
+    AT(22, SOUL_TO(F_CHUNK, 12));
+    AT(30, OBJ(F_CHUNK), ATTR(ATTR_SPLINE), ATTR(ATTR_FRAME), NUM(0), SET);
+    AT(37, TIMER(8));
+    AT(38, SOUL_TO(F_CHUNK, 13));
+    AT(51, OBJ(F_CHUNK_TREE), ATTR(ATTR_HIDE), END);
+    AT(52, OBJ(F_CHUTE), ATTR(ATTR_UNHIDE), END);
+    AT(53, TIMER(9));
+    AT(WATER_STATEMENT, OBJ(F_WATER), ATTR(ATTR_WATERMOVEZ), 70, 40, END);
+    AT(56, VARIABLE(F_FIGHT, 0), NUM(2), SET);
+    AT(57, DONE);
+#undef BLOCKS
 }
 
 /* a gate's event: an action that is not the key's, then the debug key's */
 static void gate(Image *im, int number, int tree, long door, int value, int key)
 {
     const short other_if[] = { IF, VARIABLE(0, 0), NUM(9), AND, ENDIF };
-    const short other_do[] = { DO, VARIABLE(0, 0), NUM(8), SET, DONE };
-    const short key_if[] = { IF, GAME, ATTR(ATTR_KEYPAD), NUM(144), AND, VARIABLE(0, 0), NUM(value), AND, ENDIF };
+    const short other_do[] = { DO, TIMER(1), VARIABLE(0, 0), NUM(8), SET, DONE };
+    const short key_if[] = { IF, GAME, ATTR(ATTR_KEYPAD), NUM(96), AND, VARIABLE(0, 0), NUM(value), AND, ENDIF };
     const short no_key_if[] = { IF, VARIABLE(0, 0), NUM(value), AND, ENDIF };
     const short key_do[] =
     {
@@ -265,14 +225,14 @@ static void make_arena(int lack)
     static const short reset[] =
     {
         DO, TIMER(1), CAMERA(ATTR_DISTANCE), NUM(1250), SET, CAMERA(ATTR_SMOOTH), NUM(45), SET, CAMERA(ATTR_MODE), NUM(4), SET,
-        OBJ(2), ATTR(ATTR_WATERLEVEL), OBJ(3), ATTR(ATTR_POSITION), ATTR(ATTR_Z), SET, VARIABLE(1, 0), NUM(1), SET, DONE
+        OBJ(3), ATTR(ATTR_WATERLEVEL), OBJ(2), ATTR(ATTR_POSITION), ATTR(ATTR_Z), SET, VARIABLE(1, 0), NUM(1), SET, DONE
     };
     static const short reset_no_camera[] =
     {
-        DO, TIMER(1), OBJ(2), ATTR(ATTR_WATERLEVEL), OBJ(3), ATTR(ATTR_POSITION), ATTR(ATTR_Z), SET, VARIABLE(1, 0), NUM(1), SET, DONE
+        DO, TIMER(1), OBJ(3), ATTR(ATTR_WATERLEVEL), OBJ(2), ATTR(ATTR_POSITION), ATTR(ATTR_Z), SET, VARIABLE(1, 0), NUM(1), SET, DONE
     };
     static const short reset_no_level[] = { DO, TIMER(1), CAMERA(ATTR_MODE), NUM(4), SET, VARIABLE(1, 0), NUM(1), SET, DONE };
-    static const short key_if[] = { IF, VARIABLE(F_FIGHT, 0), NUM(1), AND, GAME, ATTR(ATTR_KEYPAD), NUM(144), AND, ENDIF };
+    static const short key_if[] = { IF, VARIABLE(F_FIGHT, 0), NUM(1), AND, GAME, ATTR(ATTR_KEYPAD), NUM(96), AND, ENDIF };
     Image *im = &images[ARENA_INDEX];
     long objects[F_OBJECTS], codes[4], trees;
     const short *w = intro_end;
@@ -316,8 +276,8 @@ static void make_arena(int lack)
 
     objects[0] = load_signal(im, offsetof(Level, startUnitMainSignal), -5);
     objects[1] = object(im, EVENT_ID_EVENT, 1, im->unit, 0);
-    objects[2] = object(im, EVENT_ID_AREA, 0, im->unit, 0);
-    objects[3] = object(im, EVENT_ID_INSTANCE, 0, im->unit, LOW_MARKER_ID);
+    objects[2] = object(im, EVENT_ID_INSTANCE, 0, im->unit, LOW_MARKER_ID);
+    objects[3] = object(im, EVENT_ID_AREA, 0, im->unit, 0);
     w = (lack == RESET_NO_CAMERA) ? reset_no_camera : (lack == RESET_NO_LEVEL) ? reset_no_level : reset;
     n = (lack == RESET_NO_CAMERA) ? COUNT(reset_no_camera) : (lack == RESET_NO_LEVEL) ? COUNT(reset_no_level) : COUNT(reset);
     codes[0] = script(im, crossed, COUNT(crossed));
@@ -337,23 +297,19 @@ static void make_arena(int lack)
     gate(im, 3, GATE_A_TREE, GATE_A_ID, 3, lack != GATE_A_NO_KEY);
     gate(im, 4, GATE_B_TREE, GATE_B_ID, 2, lack != GATE_B_NO_KEY);
 
-    make_flood(lack);
-    objects[F_FIGHT] = object(im, EVENT_ID_EVENT, 1, im->unit, 0);
-    objects[F_FLOOD_CAMERA] = object(im, EVENT_ID_INSTANCE, 0, im->unit, FLOOD_CAMERA_ID);
-    objects[F_FLOOD_TARGET] = object(im, EVENT_ID_INSTANCE, 0, im->unit, FLOOD_TARGET_ID);
-    objects[F_OLD_CEILING] = object(im, EVENT_ID_TGROUP, OLD_CEILING_TREE, im->unit, 0);
-    objects[F_CEILING] = object(im, EVENT_ID_TGROUP, CEILING_TREE, im->unit, 0);
-    objects[F_CHUNK_TREE] = object(im, EVENT_ID_TGROUP, CHUNK_TREE, im->unit, 0);
-    objects[F_LAST_CHUNK_TREE] = object(im, EVENT_ID_TGROUP, LAST_CHUNK_TREE, im->unit, 0);
-    objects[F_CEILING_CAMERA] = object(im, EVENT_ID_INSTANCE, 0, im->unit, (lack == FLOOD_OTHER_CAMERA) ? CHUNK_ID : CEILING_CAMERA_ID);
-    objects[F_CEILING_TARGET] = object(im, EVENT_ID_INSTANCE, 0, im->unit, CEILING_TARGET_ID);
-    objects[F_CHUNK] = object(im, EVENT_ID_INSTANCE, 0, im->unit, CHUNK_ID);
-    objects[F_CHUTE] = object(im, EVENT_ID_TGROUP, CHUTE_TREE, im->unit, 0);
-    objects[F_AREA] = object(im, EVENT_ID_AREA, 0, im->unit, 0);
-    objects[F_WATER_MARKER] = object(im, EVENT_ID_INSTANCE, 0, im->unit, WATER_MARKER_ID);
+    make_flood();
     objects[F_WATER] = object(im, EVENT_ID_TGROUP, WATER_TREE, im->unit, 0);
+    objects[F_CHUNK] = object(im, EVENT_ID_INSTANCE, 0, im->unit, CHUNK_ID);
+    objects[F_CEILING] = object(im, EVENT_ID_TGROUP, CEILING_TREE, im->unit, 0);
+    objects[F_CHUTE] = object(im, EVENT_ID_TGROUP, CHUTE_TREE, im->unit, 0);
+    objects[F_CEILING_TARGET] = object(im, EVENT_ID_INSTANCE, 0, im->unit, CEILING_TARGET_ID);
+    objects[F_OLD_CEILING] = object(im, EVENT_ID_TGROUP, OLD_CEILING_TREE, im->unit, 0);
+    objects[F_CHUNK_TREE] = object(im, EVENT_ID_TGROUP, CHUNK_TREE, im->unit, 0);
+    objects[F_CEILING_CAMERA] = object(im, EVENT_ID_INSTANCE, 0, im->unit, (lack == FLOOD_OTHER_CAMERA) ? CHUNK_ID : CEILING_CAMERA_ID);
+    objects[F_FIGHT] = object(im, EVENT_ID_EVENT, 1, im->unit, 0);
+    objects[F_LAST_CHUNK_TREE] = object(im, EVENT_ID_TGROUP, LAST_CHUNK_TREE, im->unit, 0);
     codes[0] = script(im, key_if, COUNT(key_if));
-    codes[1] = script(im, flood_words, flood_count);
+    codes[1] = script(im, long_words, long_count);
     codes[2] = codes[0];
     codes[3] = codes[1];
     event(im, 6, objects, F_OBJECTS, codes, (lack == FLOOD_TWO_ACTIONS) ? 2 : 1);
@@ -1128,7 +1084,7 @@ static void check_height(int move, int start)
     build_and_start("the flood's height", NULL);
     load_arena();
     break_pillars(0xF);
-    run(348);
+    run(317);
     levels[ARENA_INDEX]->waterZLevel = start;
     run(1);
     CHECK(water_height() == 1200 / 200);
@@ -1168,8 +1124,8 @@ static void check_end(void)
     /* a gate's new condition is the old one with no key (7 words) */
     CHECK(find_event(ARENA_INDEX, 4)->numActions == 3 && find_event(ARENA_INDEX, 4)->conditionalList[2]->sizeOfPcodeStream == 12);
     CHECK(find_event(ARENA_INDEX, 3)->numActions == 3 && find_event(ARENA_INDEX, 3)->conditionalList[2]->sizeOfPcodeStream == 12);
-    /* event 6's statements 7 to 53 one time each, and the port's words */
-    CHECK(find_event(ARENA_INDEX, -4)->actionList[0]->sizeOfPcodeStream == 653);
+    /* event 6's blocks one time each, and the port's words */
+    CHECK(find_event(ARENA_INDEX, -4)->actionList[0]->sizeOfPcodeStream == 563);
     CHECK(fight->numActions == 2 && fight->conditionalList[0]->sizeOfPcodeStream == 8 + 9 &&
           fight->conditionalList[1]->sizeOfPcodeStream == 8 + 9);
     load_arena();
@@ -1194,10 +1150,10 @@ static void check_end(void)
     fight->eventVariables[0] = 1;
 
     tree(OLD_CEILING_TREE)->flags = 0;
-    run(323);       /* to the frame that hides the chunks */
+    run(293);       /* to the frame that hides the chunks */
     /* no chunk stays in the air for the last 25 ticks of the ceiling's shot */
     CHECK((tree(CHUNK_TREE)->flags & 0x3) == 0x3 && (tree(LAST_CHUNK_TREE)->flags & 0x3) == 0x3 && (tree(WATER_TREE)->flags & 0x3) == 0x3);
-    run(26);        /* to the flood's first frame */
+    run(25);        /* to the flood's first frame */
     expect("wait 25\n"
            "broadcast 42 4000e 1\n"
            "post raziel 4000e 1\n"
@@ -1219,30 +1175,24 @@ static void check_end(void)
            "wait 15\n"
            "camera campath#41 campath#42\n"
            "voice 304\n"
-           "wait 190\n"
+           "wait 181\n"
            "camera campath#43 campath#44\n"
-           "wait 10\n"
+           "wait 7\n"
            "sound 6509 0 start\n"
            "sound 6509 1 start\n"
            "shake 20 409\n"
-           "play spldum#5 to 20\n"
-           "wait 20\n"
+           "play spldum#5 to 12\n"
+           "wait 7\n"
            "spline spldum#5 frame 0\n"
-           "spline spldum#5 frame 0\n"
-           "spline spldum#5 frame 0\n"
-           "spline spldum#5 frame 0\n"
-           "spline spldum#5 frame 0\n"
-           "spline spldum#5 frame 0\n"
-           "spline spldum#5 frame 0\n"
-           "wait 1\n"
+           "wait 14\n"
            "sound 6509 0 stop\n"
            "sound 6509 1 stop\n"
            "sound 6509 3 start\n"
            "shake 20 4096\n"
-           "play spldum#5 to 30\n"
-           "wait 30\n"
+           "play spldum#5 to 13\n"
+           "wait 12\n"
            "sound 6508 0 start\n"
-           "wait 26\n"
+           "wait 25\n"
            "position Morboss#0 -4499 18392 -1812\n"
            "rotation Morboss#0 0 0 -1104\n"
            "post Morboss#0 1000017 1\n"
@@ -1366,6 +1316,7 @@ static void empty_sounds(int file) { sounds[file - SNF_FILE].size = 0; }
 static void no_donor_sound(int file) { sounds[file - SNF_FILE].data[0x16]++; }
 static void other_magic(int magic) { make_dumah(magic, 0); }
 static void stranger_in_scene(int stranger) { make_dumah(0xBE, stranger); }
+static void lacking_flood(int statement) { spoiled = statement; make_arena(AS_THE_DISC); spoiled = 0; }
 static void lacking_dumah(int statement) { spoiled = statement; make_dumah(0xBE, 0); spoiled = 0; }
 static void soul_with_keys(int keys) { soul_keys = keys; make_dumah(0xBE, 0); soul_keys = 15; }
 static void soul_that_waits(int frames) { soul_waits = frames; make_dumah(0xBE, 0); soul_waits = 50; }
@@ -1393,10 +1344,8 @@ static const Refusal refusals[] =
     { "Turel's scene has another number", other_arena, NO_INTRO_END, ARENA_REFUSAL },
     { "Turel's scene does not give control", other_arena, NO_CONTROL, ARENA_REFUSAL },
     { "Turel's scene sets a music", other_arena, HAS_MODIFIER, ARENA_REFUSAL },
-    { "event 6 has no camera at statement 17", other_arena, FLOOD_NO_CAMERA, REFUSAL },
     { "event 6 has another camera for the ceiling", other_arena, FLOOD_OTHER_CAMERA, REFUSAL },
-    { "event 6 has no timer at statement 53", other_arena, FLOOD_NO_TIMER, REFUSAL },
-    { "event 6 does not move the water at statement 58", other_arena, FLOOD_NO_WATER, REFUSAL },
+    { "event 6 does not move the water", lacking_flood, WATER_STATEMENT, REFUSAL },
     { "event 6 has two actions", other_arena, FLOOD_TWO_ACTIONS, REFUSAL },
     { "event 3 has no debug key", other_arena, GATE_A_NO_KEY, REFUSAL },
     { "event 4 has no debug key", other_arena, GATE_B_NO_KEY, REFUSAL },
@@ -1455,6 +1404,10 @@ int main(void)
     for (int i = 0; i < COUNT(refusals); i++)
     {
         check_refusal(&refusals[i]);
+    }
+    for (int i = 0; i < 2 * COUNT(flood_blocks); i++)
+    {
+        check_refusal(&(Refusal){ "event 6 lacks an end of a block", lacking_flood, flood_blocks[i / 2][i % 2], REFUSAL });
     }
     for (int i = 0; i < 2 * COUNT(dumah_blocks); i++)
     {

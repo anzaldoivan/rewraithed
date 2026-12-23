@@ -320,7 +320,7 @@ static void make_cathedral(void)
     static const short up_do[] =
     {
         DO, FLOOR(F1, 0), MOVE_TO(M2), PATH(S1, ATTR_PLAYTO, 77), TIMER(15), FLOOR(F2, 0), FILM(C200, C201), MOVE_TO(M4),
-        PATH(S2, ATTR_PLAYTO, 44), TIMER(3), FLOOR(F2, 1), FLOOR(F1, 1), MOVE_TO(M5), TIMER(9), PATH(S1, ATTR_FRAME, 1), VARIABLE(SELF, 4), NUM(1), SET, DONE
+        PATH(S2, ATTR_PLAYTO, 44), TIMER(3), FLOOR(F1, 1), FLOOR(F2, 1), MOVE_TO(M5), TIMER(9), PATH(S1, ATTR_FRAME, 1), VARIABLE(SELF, 4), NUM(1), SET, DONE
     };
     static const short down_if[] = { IF, OBJ(DOWN), ATTR(ATTR_CROSSED), NUM(1), AND, ENDIF };
     static const short down_do[] = { DO, FLOOR(F3, 0), MOVE_TO(M6), PATH(S3, ATTR_FRAME, 5), TIMER(4), FILM(C7, C6), MOVE_TO(M7), DONE };
