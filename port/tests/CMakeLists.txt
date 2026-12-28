@@ -4,6 +4,11 @@ target_include_directories(test_memory PRIVATE "${PORT_DIR}/include")
 target_link_libraries(test_memory PRIVATE winhttp)
 add_test(NAME memory COMMAND ${PORT_TEST_RUNNER} $<TARGET_FILE:test_memory>)
 
+add_executable(test_bc7 native/bc7.c "${PORT_DIR}/src/bc7.c")
+target_compile_options(test_bc7 PRIVATE -UNDEBUG)
+target_include_directories(test_bc7 PRIVATE "${PORT_DIR}/include")
+add_test(NAME bc7 COMMAND ${PORT_TEST_RUNNER} $<TARGET_FILE:test_bc7>)
+
 add_executable(test_proto_disc native/proto_disc.c "${PORT_DIR}/shared/proto_disc.c" "${PORT_DIR}/shared/proto_areas.c"
     "${PORT_DIR}/shared/proto_convert.c" "${PORT_DIR}/shared/game_folders.c")
 target_compile_options(test_proto_disc PRIVATE -UNDEBUG -Wno-format-truncation "SHELL:-include '${LINUX_DIR}/include/port/linux_crt.h'")
@@ -170,7 +175,7 @@ if(TARGET rewraithed-jly14)
 
     # all builders with the player's own files (REWRAITHED_TEST_FILES), or skipped
     game_regression(disc disc/disc.c
-        "uncut_boss_music;uncut_force_altar;uncut_forges;uncut_huba16;uncut_ids;uncut_kain2;uncut_lair_light;uncut_lair_retreat;uncut_lost_music;uncut_monster_clip;uncut_morlock_caves;uncut_morlock_water;uncut_oracle_route;uncut_pillars_story;uncut_pillars_way;uncut_priestess_scene;uncut_priestess_story;uncut_priestess_object;uncut_ramp_clips;uncut_reaver_icons;uncut_retreat_door;uncut_routes;uncut_smokestack;uncut_sound_bell;uncut_sound_forge;uncut_sound_way;uncut_spirit_cast;uncut_spirit_forge;uncut_stone_forge;uncut_sunlight_way;uncut_turel_scene;uncut_turel_water;uncut_undercity;uncut_undercity_rooms;uncut_undercity_water;${room_modules};proto_convert;proto_disc;LOAD3D;RESOLVE;STREAM;warpgate_hooks" RETAIL PARTIAL
+        "uncut_boss_music;uncut_force_altar;uncut_forges;uncut_huba16;uncut_ids;uncut_kain2;uncut_lair_light;uncut_lair_retreat;uncut_lost_music;uncut_monster_clip;uncut_morlock_caves;uncut_morlock_water;uncut_oracle_route;uncut_pillars_story;uncut_pillars_way;uncut_priestess_scene;uncut_priestess_story;uncut_priestess_object;uncut_ramp_clips;uncut_reaver_icons;uncut_retreat_door;uncut_routes;uncut_smokestack;uncut_sound_bell;uncut_sound_forge;uncut_sound_way;uncut_spirit_cast;uncut_spirit_forge;uncut_stone_forge;uncut_sunlight_way;uncut_turel_scene;uncut_turel_water;uncut_undercity;uncut_undercity_rooms;uncut_undercity_water;${room_modules};proto_convert;proto_disc;LOAD3D;RESOLVE;STREAM;warpgate_hooks;world_map;world_map_pictures" RETAIL PARTIAL
         WRAP lost_levels_folder)
     set_tests_properties(disc_retail PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 
@@ -223,6 +228,9 @@ if(TARGET rewraithed-jly14)
         # no fault: with -fsanitize, GCC does not see that putCdCommand gets at most the 4 bytes of its room
         target_compile_options(test_speech_volume_${variant} PRIVATE -Wno-stringop-overflow)
     endforeach()
+    game_regression(world_map game/world_map.c "world_map;world_map_pictures;qol;LOAD3D;SAVEINFO;EVENT;MENU;MENUDEFS;MENUUTIL;FONT" PARTIAL
+        WRAP menu_print port_world_map_read_pictures)
+    game_regression(world_map_pictures game/world_map_pictures.c "world_map_pictures;bc7" RETAIL)
     game_regression(music_change game/music_change.c "music_change;SOUND;AADLIB;AADSEQEV;AADSQCMD;RAZIEL" PARTIAL)
     game_regression(frame_flip game/frame_flip.c "GAMELOOP;MAIN;hasm_system" PARTIAL WRAP PutDispEnv DrawSync)
     game_regression(cutscene_skip game/cutscene_skip.c "cutscene_hooks")

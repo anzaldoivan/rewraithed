@@ -1445,7 +1445,7 @@ u_short PsyX_PortExtraButtons(void)
  * Dreamcast models' textures), drawn for primitives whose texture page has
  * bit 15 set (port/textures.h; fixup in PsyX_GPU.cpp, AddSplit). The
  * GL texture is made on first use, on the thread that draws. */
-#define PORT_EXT_TEXTURES (PORT_SHEET_SLOT + 1)
+#define PORT_EXT_TEXTURES (PORT_MAP_SLOT + 1)
 
 extern "C++" TextureID g_lastBoundTexture;    /* PsyX_render.cpp */
 

@@ -216,6 +216,11 @@ static void read_emblems(void)
  * start, not first at a gate. */
 static void load_emblems(void)
 {
+    if ((emblem_read != 0) || (port_warp_count() <= WARP_ROOMS))
+    {
+        return;
+    }
+
     read_emblems();
 
     if (emblem_count != MAX_EMBLEM_RECTS)
@@ -229,6 +234,16 @@ static void load_emblems(void)
     }
 }
 
+/* For the world map: one of the pictures of the two rooms' emblems. undrct23's are first, and
+ * each has its 16 colours after it. NULL when it is missing or has another size. */
+const uint16_t *port_warpgate_emblem(int which, int width, int height)
+{
+    load_emblems();
+
+    return ((emblem_read == 1) && (which < emblem_count) && (emblem_rects[which][2] == width) &&
+            (emblem_rects[which][3] == height)) ? emblem_words[which] : NULL;
+}
+
 static void cut_gate_emblems(void)
 {
     /* The two rooms shown from another gate room: through the gate (the
@@ -238,10 +253,7 @@ static void cut_gate_emblems(void)
     int loaded[2] = { 0, 0 };
     int i;
 
-    if ((emblem_read == 0) && (port_warp_count() > WARP_ROOMS))
-    {
-        load_emblems();
-    }
+    load_emblems();
 
     if (WARPGATE_GetWarpRoomIndex(gameTrackerX.baseAreaName) < 0)
     {

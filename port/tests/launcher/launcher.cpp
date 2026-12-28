@@ -260,7 +260,7 @@ static void play(const char *name, const std::function<void()> &run, Steps steps
                              }
                              return;
                          }
-                         for (const char *title : {"Update", "QoLs", "-uncut", "Game Version", "Lost Levels", "Rewraithed Launcher"})
+                         for (const char *title : {"Update", "QoLs", "-uncut", "Game Version", "Lost Levels", "Mods", "Rewraithed Launcher"})
                          {
                              if (QWidget *w = window(title))
                              {
@@ -984,6 +984,73 @@ static void uncut(QApplication &app)
     check(game.started(), "the game starts with that disc");
 }
 
+/* the World Map in the Mods window needs the player's Remaster */
+static void worldMap(QApplication &app)
+{
+    static const char *const files[] = {"TEXTURES.BIG", "AREA", "PIX/MAP_EMPTY_HD.DDS"};
+    static const QString missing = "The World Map takes its pictures from Soul Reaver 1 & 2 Remastered, which wasn't found in Steam's libraries.";
+    UncutGame game;
+    const QByteArray home = qgetenv("HOME");
+    const auto install = [&](const QString &name)
+    {
+        for (const char *file : files)
+        {
+            QDir().mkpath(QFileInfo(game.path(name + "/1/" + file)).path());
+            write(game.path(name + "/1/" + file), "x");
+        }
+    };
+    const auto row = []
+    {
+        QWidget *w = window("Mods");
+        return w ? w->findChild<QTreeWidget *>()->topLevelItem(0) : nullptr;
+    };
+    const auto run = [&](const char *name, bool on, const Steps &answers, bool stays)
+    {
+        Steps steps{[]
+                    {
+                        QWidget *main = window("Rewraithed Launcher");
+                        if (main)
+                        {
+                            QTimer::singleShot(0, main, [=] { button(main, "Mods")->click(); });
+                        }
+                        return main != nullptr;
+                    },
+                    [=]
+                    {
+                        if (!row())
+                        {
+                            return false;
+                        }
+                        check(row()->text(0) == "World Map" && row()->text(1) == "Built in", "the mod's row");
+                        check((row()->checkState(0) == Qt::Checked) == on, "on or off as saved");
+                        QTimer::singleShot(0, window("Mods"), [=] { row()->setCheckState(0, on ? Qt::Unchecked : Qt::Checked); });
+                        return true;
+                    }};
+        steps += answers;
+        steps << [=] { return row() && (row()->checkState(0) == Qt::Checked) == stays; }
+              << [] { return press(button(window("Mods"), "OK"), "Mods OK"); };
+        play(name, [&] { startLauncher(app); }, steps);
+        check(game.chosen("WorldMap") == (stays ? "Yes" : "No"), name);
+    };
+    const auto question = [&](const char *answer)
+    {
+        return message("World Map", missing + "\n\nIt was looked for in:\n" + game.path("remaster") + "\n\nDo you want to find the folder that has it?", answer);
+    };
+
+    qputenv("HOME", QFile::encodeName(game.path("home")));
+    install("my copy");
+    run("no Remaster", false, {question("No")}, false);
+    run("the player's folder", false, {question("Yes"), picks("World Map", game.path("my copy"))}, true);
+    check(game.chosen("Remaster") == game.path("my copy"), "the folder of the Remaster is saved");
+    run("off again", true, {}, false);
+
+    game.writeIni();
+    install("home/.local/share/Steam/steamapps/common/Soul Reaver I-II");
+    run("Steam has it", false, {}, true);
+    check(game.chosen("Remaster").isEmpty(), "Steam's folder is not saved");
+    qputenv("HOME", home);
+}
+
 /* a redirect: only for a download, and only to HTTPS */
 static void redirects()
 {
@@ -1048,6 +1115,7 @@ int main(int argc, char **argv)
     clearAnswers();
     update_build = "";
     uncut(app);
+    worldMap(app);
     qputenv("APPIMAGE", image);
     QFile file(iniPath());
     if (!file.open(QIODevice::WriteOnly))

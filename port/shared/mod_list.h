@@ -18,7 +18,8 @@
 
 enum
 {
-    MOD_COUNT           /* none for now */
+    MOD_WORLD_MAP,      /* port/src/world_map.c */
+    MOD_COUNT
 };
 
 typedef struct

@@ -77,7 +77,9 @@ int port_fps_locked(void) { return locked; }
 int port_vsync_paced(void) { return 0; }
 
 /* the picture of the pause screen: nothing to draw */
-void HUD_Draw(void) { }
+static int map_open, huds;
+int port_world_map_covers(void) { return map_open; }
+void HUD_Draw(void) { huds++; }
 void port_qol_frame(void) { }
 void DEBUG_Draw(GameTracker *gameTracker, unsigned long **ot) { (void)gameTracker, (void)ot; }
 void DEBUG_DrawShrinkCels(unsigned long **ot) { (void)ot; }
@@ -139,6 +141,14 @@ int main(void)
         CHECK((vblank_at < ENOUGH) || (locked && (frames[i].vblanks == 1)));
         printf("%s %s: a vblank after each of %d instructions\n", VARIANT, scenario, vblank_at - 1);
     }
+
+    scenario = "the world map covers the HUD";
+    CHECK(huds > 0);
+    huds = 0;
+    map_open = 1;
+    vblank_at = ENOUGH;
+    frame(2);
+    CHECK(huds == 0);
 
     return 0;
 }

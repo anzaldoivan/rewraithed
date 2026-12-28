@@ -45,8 +45,8 @@ void lost_levels_folder(char *out, size_t size);
  * conversion. -uncut requires it (port/src/pc_main.c). */
 int lost_levels_ready(void);
 
-/* The Remaster's folder with TEXTURES.BIG ("...\Soul Reaver I-II\1"), from
- * Steam's libraries. 0 if it isn't installed. */
+/* The Remaster's folder with TEXTURES.BIG ("...\Soul Reaver I-II\1"): the one the player
+ * chose (FOLDER_REMASTER), else from Steam's libraries. 0 if it isn't installed. */
 int lost_levels_find_remaster(char *out, size_t size);
 
 /* A game's folder in Steam's libraries (<library>\steamapps\common\<common>)

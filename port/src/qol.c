@@ -234,10 +234,10 @@ static void port_qol_place_chargers(void)
     }
 }
 
-/* Kain's scene in pillars1 has shown its rechargers */
-static int port_chargers_shown(void)
+/* a variable of an event, of the unit while it is loaded, else as it is saved */
+int port_event_variable(long area, int number, int variable)
 {
-    Level *level = STREAM_GetLevelWithID(PILLARS1_AREA);
+    Level *level = STREAM_GetLevelWithID(area);
     SavedBasic *saved;
     long i;
 
@@ -247,14 +247,14 @@ static int port_chargers_shown(void)
         {
             Event *event = level->PuzzleInstances->eventInstances[i];
 
-            if (event->eventNumber == PILLARS1_EVENT)
+            if (event->eventNumber == number)
             {
-                return event->eventVariables[PILLARS1_EVENT_VAR] >= 1;
+                return event->eventVariables[variable];
             }
         }
     }
 
-    saved = SAVE_GetSavedEvent(PILLARS1_AREA, PILLARS1_EVENT);
+    saved = SAVE_GetSavedEvent(area, number);
 
     if (saved == NULL)
     {
@@ -263,10 +263,16 @@ static int port_chargers_shown(void)
 
     if (saved->savedID == SAVED_ID_EVENT)
     {
-        return ((SavedEvent *)saved)->eventVariables[PILLARS1_EVENT_VAR] >= 1;
+        return ((SavedEvent *)saved)->eventVariables[variable];
     }
 
-    return ((SavedEventSmallVars *)saved)->eventVariables[PILLARS1_EVENT_VAR] >= 1;
+    return ((SavedEventSmallVars *)saved)->eventVariables[variable];
+}
+
+/* Kain's scene in pillars1 has shown its rechargers */
+static int port_chargers_shown(void)
+{
+    return port_event_variable(PILLARS1_AREA, PILLARS1_EVENT, PILLARS1_EVENT_VAR) >= 1;
 }
 
 /* the start of INSTANCE_IntroduceInstance (fixup): the Underworld's

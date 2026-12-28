@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include "defiance_level.h"
+#include "game_folders.h"
 #include "lost_levels.h"
 
 #define INDEX_NAME      "index.txt"
@@ -408,7 +409,11 @@ static int remaster_library(const char *library, const void *ctx, char *out, siz
 
 int lost_levels_find_remaster(char *out, size_t size)
 {
-    return steam_search(remaster_library, NULL, out, size);
+    char folder[FOLDER_PATH];
+
+    game_folder(FOLDER_REMASTER, folder, sizeof(folder));
+
+    return lost_levels_check_remaster(folder, out, size) || steam_search(remaster_library, NULL, out, size);
 }
 
 /* ctx: { folder under steamapps\common, a file it has } */
@@ -1768,7 +1773,6 @@ static const unsigned char crm_header[36] = {
  * (warpgate_hooks.c). Without the retail disc none of this is done: the
  * gates work, but the two rooms look wrong through the other gates. */
 
-#include "game_folders.h"
 #include "proto_disc.h"
 
 #define GATE_TOLERANCE  6       /* of 31, per channel */

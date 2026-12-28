@@ -78,6 +78,7 @@ static struct { InstancePool pool; Room room[2]; } *ram = (void *)0x80150000;
 static Player player;
 static EngagedInstance engaged[15];
 static Instance raziel;
+static int visited;
 static GlobalSaveTracker save;
 
 static int script;                  /* the next room's: */
@@ -211,6 +212,7 @@ Uint32 __wrap_SDL_GetTicks(void) { return clock_now * 16; }
 G2Bool G2Anim_Install() { return 1; }
 int GetRCnt(int counter) { (void)counter; return 0; }
 int port_option_count(void) { return 0; }
+void port_world_map_visit(void) { visited = raziel.currentStreamUnitID; }     /* the world map's */
 char *MEMPACK_Malloc(unsigned long size, unsigned char type) { (void)type; return calloc(1, size); }
 void *port_prim_base(long size) { return calloc(1, size); }
 const char *port_arg(const char *name) { (void)name; return NULL; }
@@ -430,7 +432,7 @@ static void test_rooms(void)
     start("a room's script raises its flag on arrival", ON_ARRIVAL);
     gameTrackerX.SwitchToNewStreamUnit = 1;
     frame();
-    CHECK((gameTrackerX.StreamUnitID == NEXT) && (ram->room[1].event.eventVariables[0] == 1));
+    CHECK((gameTrackerX.StreamUnitID == NEXT) && (ram->room[1].event.eventVariables[0] == 1) && (visited == NEXT));
     frames(5);
     CHECK(set[FLAG].count == 1);
 

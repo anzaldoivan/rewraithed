@@ -1884,6 +1884,21 @@ game_fixup(Game/GAMELOOP.c
     FIND    "STREAM_MoveIntoNewStreamUnit();\n"
     REPLACE "STREAM_MoveIntoNewStreamUnit();\n\n                {\n                    extern void port_achievements_frame(void);\n\n                    port_achievements_frame();\n                }\n")
 
+# The world map (port/src/world_map.c): an entry of the pause menu, and the places
+# that Raziel has been to.
+game_fixup(Game/MENU/MENUDEFS.c
+    FIND    "do_save_menu, 0, localstr_get(LOCALSTR_save_game));\n"
+    REPLACE "do_save_menu, 0, localstr_get(LOCALSTR_save_game));\n\n        {\n            extern int port_world_map_ready(void);\n            extern int port_world_map_page(void *gt, int index);\n\n            if (port_world_map_ready())\n            {\n                menu_item(((GameTracker *)gt)->menu, do_push_menu, (long)port_world_map_page, \"map\");\n            }\n        }\n\n")
+
+game_fixup(Game/GAMELOOP.c
+    FIND    "STREAM_MoveIntoNewStreamUnit();"
+    REPLACE "STREAM_MoveIntoNewStreamUnit();\n\n                {\n                    extern void port_world_map_visit(void);\n\n                    port_world_map_visit();\n                }")
+
+# The number of the glyph energy is text, so it would be in front of the map.
+game_fixup(Game/GAMELOOP.c
+    FIND    "\n        HUD_Draw();"
+    REPLACE "\n        extern int port_world_map_covers(void);\n\n        if (!port_world_map_covers())\n        {\n            HUD_Draw();\n        }")
+
 # rewraithed.log: Psy-X opens it again when the window is made ("wb"), which
 # cut off what the port had printed before (port_start_logging), and the two
 # then overwrote each other's lines. Both append now.

@@ -22,10 +22,18 @@
 #include "uncut_routes.h"
 #include "uncut_spirit_cast.h"
 #include "uncut_turel_scene.h"
+#include "world_map.h"
 #include "../common/check.h"
 #include "../../shared/proto_disc.h"
+#include "Game/DRAW.h"
+#include "Game/EVENT.h"
+#include "Game/FONT.h"
+#include "Game/INSTANCE.h"
 #include "Game/LOAD3D.h"
+#include "Game/MENU/MENU.h"
+#include "Game/MENU/MENUUTIL.h"
 #include "Game/OBTABLE.h"
+#include "Game/SAVEINFO.h"
 #include "Game/STREAM.h"
 
 #include <malloc.h>
@@ -1028,9 +1036,11 @@ void __wrap_lost_levels_folder(char *out, size_t size)
     snprintf(out, size, "%s/lost", root);
 }
 
+static int retail;                  /* the game without -uncut, for the world map */
+
 int port_has_flag(const char *name)
 {
-    return strcmp(name, "-uncut") == 0;
+    return !retail && (strcmp(name, "-uncut") == 0);
 }
 
 int port_mod_has_file(const char *path)
@@ -1140,6 +1150,160 @@ static void test_gates(World *w)
     }
 }
 
+/* --- the world map: its tables against the rooms --- */
+
+static long taken;                  /* the only upgrade that he has */
+static char printed[32][40];
+static int prints;
+static const World *story;         /* its rooms have the events that the map asks for */
+
+void menu_format(menu_t *menu, int center, int xpos, int ypos, int width, int lineskip, int itemskip, int border)
+{
+    (void)menu, (void)center, (void)xpos, (void)ypos, (void)width, (void)lineskip, (void)itemskip, (void)border;
+}
+
+void menu_item(menu_t *menu, int (*fn)(), long parameter, char *format, ...) { (void)menu, (void)fn, (void)parameter, (void)format; }
+void FONT_SetColorIndexCol(int color, int r, int g, int b) { (void)color, (void)r, (void)g, (void)b; }
+int FONT_GetStringWidth(char *str) { return 8 * (int)strlen(str); }
+uintptr_t INSTANCE_Query(Instance *instance, int query) { (void)instance, (void)query; return 0; }
+SavedBasic *SAVE_GetSavedEvent(long areaID, long eventNumber) { (void)areaID, (void)eventNumber; return NULL; }
+SavedBasic *SAVE_GetSavedNextEvent(long areaID, SavedBasic *curSave) { (void)areaID, (void)curSave; return NULL; }
+SavedLevel *SAVE_HasSavedLevel(long areaID) { (void)areaID; return NULL; }
+long SAVE_SizeOfFreeSpace(void) { return 0; }
+long SAVE_IsUniqueIDDeadDead(long uniqueID) { return uniqueID == taken; }
+int rcos(int angle) { (void)angle; return 0; }
+
+void DRAW_FlatQuad(CVECTOR *color, short x0, short y0, short x1, short y1, short x2, short y2, short x3, short y3, PrimPool *primPool, unsigned long **ot)
+{
+    (void)color, (void)x0, (void)y0, (void)x1, (void)y1, (void)x2, (void)y2, (void)x3, (void)y3, (void)primPool, (void)ot;
+}
+
+void menu_print(int xpos, int ypos, char *text, int color)
+{
+    (void)xpos, (void)ypos, (void)color;
+    CHECK(prints < COUNT(printed));
+    snprintf(printed[prints++], sizeof(printed[0]), "%s", text);
+}
+
+/* 0: no step of the story is done, so the map asks for all of them */
+int port_event_variable(long area, int number, int variable)
+{
+    int i, k;
+
+    for (i = 0; (story != NULL) && (area != 0) && (i < story->rooms); i++)
+    {
+        const Level *level = story->room[i].level;
+
+        for (k = 0; (level != NULL) && (level->streamUnitID == area) && (k < level->PuzzleInstances->numPuzzles); k++)
+        {
+            if (level->PuzzleInstances->eventInstances[k]->eventNumber == number)
+            {
+                CHECK(variable < COUNT(level->PuzzleInstances->eventInstances[k]->eventVariables));
+                return 0;
+            }
+        }
+    }
+
+    if ((story != NULL) && (area != 0))
+    {
+        char step[40];
+
+        snprintf(step, sizeof(step), "unit %ld, event %d", area, number);
+        fault("a step of the map's story has no event:", step);
+    }
+
+    return 0;
+}
+
+/* Each room has a place, but for the ten where the game starts. A glyph is in the place
+ * with its name, and each upgrade counts for the place that it is in. */
+static void test_map(World *w, int places)
+{
+    static const struct { const char *pickup; int place; } glyphs[] =
+    {
+        { "gforce", PLACE_FORCE }, { "gstone", PLACE_STONE }, { "gsound", PLACE_SOUND }, { "gwater", PLACE_WATER },
+        { "gfire", PLACE_FIRE }, { "gsnlght", PLACE_SUNLIGHT }, { "ispirit", PLACE_SPIRIT }
+    };
+    static PrimPool pool;
+    static unsigned long *table[2];
+    static Instance raziel;
+    int seen = 0, none = 0, found = 0, kinds = 0;
+    int i, k, n;
+
+    retail = !w->uncut;
+    gameTrackerX.playerInstance = &raziel;
+    gameTrackerX.primPool = &pool;
+    gameTrackerX.drawOT = table;
+
+    for (i = 0; i < w->rooms; i++)
+    {
+        const Level *level = w->room[i].level;
+        int place = (level != NULL) ? port_world_map_place(level->streamUnitID) : -1;
+
+        if (level == NULL)
+        {
+            continue;
+        }
+
+        if (place < 0)
+        {
+            none++;
+
+            if ((strncmp(w->room[i].name, "under", 5) != 0) && (strncmp(w->room[i].name, "train", 5) != 0))
+            {
+                fault("has no place on the map:", w->room[i].name);
+            }
+
+            continue;
+        }
+
+        seen |= 1 << place;
+
+        for (k = 0; k < level->numIntros; k++)
+        {
+            const Intro *intro = &level->introList[k];
+
+            for (n = 0; n < COUNT(glyphs); n++)
+            {
+                if (_stricmp(intro->name, glyphs[n].pickup) == 0)
+                {
+                    kinds |= 1 << n;
+
+                    if (place != glyphs[n].place)
+                    {
+                        fault("a glyph is in another place of the map:", w->room[i].name);
+                    }
+                }
+            }
+
+            if ((_stricmp(intro->name, "healthu") == 0) || (_stricmp(intro->name, "eaggotu") == 0))
+            {
+                raziel.currentStreamUnitID = level->streamUnitID;
+                taken = intro->UniqueID;
+                prints = 0;
+                pool.nextPrim = pool.prim;
+                pool.lastPrim = &pool.prim[COUNT(pool.prim)];
+                port_world_map_page(&gameTrackerX, -1);
+                found++;
+
+                /* the last words are "health", "1/2", "energy", "0/1" */
+                if (strncmp(printed[prints - ((_stricmp(intro->name, "healthu") == 0) ? 3 : 1)], "1/", 2) != 0)
+                {
+                    fault("the map does not count the upgrade of", w->room[i].name);
+                }
+            }
+        }
+    }
+
+    story = w;
+    prints = 0;
+    port_world_map_page(&gameTrackerX, -1);
+    story = NULL;
+
+    CHECK((none == 10) && (seen == (1 << places) - 1) && (kinds == (retail ? 63 : 127)) && (found >= 20));
+    retail = 0;
+}
+
 int main(void)
 {
     static const char *const folder[DISCS] =
@@ -1176,12 +1340,14 @@ int main(void)
     test_files();
     scenario = "retail";
     test_blocks(&worlds[DISC_ONLY]);
+    test_map(&worlds[DISC_ONLY], PLACES_OF_RETAIL);
     scenario = "-uncut";
     worlds[UNCUT].uncut = 1;
     test_blocks(&worlds[UNCUT]);
     test_ids(&worlds[UNCUT]);
     test_objects(&worlds[UNCUT]);
     test_gates(&worlds[UNCUT]);
+    test_map(&worlds[UNCUT], PLACES);
 
     for (i = 0; i < 2 * MAX_ROOMS; i++)
     {
